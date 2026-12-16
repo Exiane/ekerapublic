@@ -166,6 +166,164 @@ class GeminiTests(unittest.TestCase):
               patch.object(ci, "execute", side_effect=AssertionError)):
             self.assertEqual(ci.main(), 20)
 
+    def _repondre(self, payload, number=1):
+        self.init("normal", number, "gemini")
+        if number != 7:
+            self.fake.request = lambda m, p, h, b: (200, json.dumps(payload).encode(), True)
+            return self.invoke()
+        base = self.fake.request
+
+        def handler(method, path, headers, body):
+            if method == "GET":
+                self.fake.record("read")
+                return 200, json.dumps({
+                    "name": "batches/test",
+                    "done": True,
+                    "response": {"inlinedResponses": [{"metadata": {"key": "probe"}, "response": payload}]},
+                }).encode(), True
+            return base(method, path, headers, body)
+
+        self.fake.request = handler
+        return self.invoke(ticket=self.invoke().ticket)
+
+    def test_candidats_vides_ou_absents_conservent_jetons_et_cout(self):
+        usage = {"promptTokenCount": 200, "thoughtsTokenCount": 15,
+                 "totalTokenCount": 215, "serviceTier": "standard"}
+        valide = {"text": json.dumps({"probe_id": "P0-LOW", "status": "ok", "answer": 50, "note": "somme"})}
+        cas = [
+            ("vide", {"candidates": [], "promptFeedback": {"blockReason": "SAFETY"}}),
+            ("absent", {"promptFeedback": {"blockReason": "PROHIBITED_CONTENT"}}),
+            ("null", {"candidates": None}),
+            ("contenu_null", {"candidates": [{"finishReason": "SAFETY", "content": None}]}),
+            ("parties_null", {"candidates": [{"finishReason": "STOP", "content": {"parts": None}}]}),
+            ("plusieurs", {"candidates": [
+                {"finishReason": "STOP", "content": {"parts": [valide]}},
+                {"finishReason": "STOP", "content": {"parts": [valide]}},
+            ]}),
+        ]
+        for label, extra in cas:
+            with self.subTest(cas=label):
+                out = self._repondre({"modelVersion": "gemini-4-neon", "usageMetadata": usage, **extra})
+                self.assertEqual((out.code, out.halt), (1, False))
+                self.assertEqual(out.obs["model_served"], "gemini-4-neon")
+                self.assertEqual((out.obs["tokens_in"], out.obs["tokens_out"], out.obs["tokens_reasoning"]),
+                                 (200, 15, 15))
+                self.assertEqual(out.obs["estimated_eur"], 0.01)
+                self.assertEqual((out.obs["format"], out.obs["correct"], out.obs["state"]),
+                                 ("FAIL", "NON_APPLICABLE", "ECHEC"))
+                validate_observation(out.obs, self.store.book["entries"][-1])
+
+        out_cut = self._repondre({"modelVersion": "gemini-4-neon", "usageMetadata": usage,
+                                  "candidates": [{"finishReason": "MAX_TOKENS", "content": None}]})
+        self.assertEqual((out_cut.code, out_cut.halt), (1, False))
+        self.assertEqual((out_cut.obs["tokens_in"], out_cut.obs["tokens_out"], out_cut.obs["estimated_eur"]),
+                         (200, 15, 0.01))
+        self.assertEqual((out_cut.obs["format"], out_cut.obs["state"]), ("INCOMPLET", "INCOMPLET"))
+
+        lot_usage = dict(usage, serviceTier="batch")
+        out_lot = self._repondre({"modelVersion": "gemini-4-neon", "usageMetadata": lot_usage, "candidates": []}, 7)
+        self.assertEqual((out_lot.code, out_lot.halt), (1, False))
+        self.assertEqual((out_lot.obs["tokens_in"], out_lot.obs["tokens_out"], out_lot.obs["estimated_eur"]),
+                         (200, 15, 0.01))
+        self.assertEqual(out_lot.obs["format"], "FAIL")
+        self.counts(1, 1, 0)
+
+    def test_compteurs_tokens_negatifs_refuses(self):
+        valide = [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps({
+            "probe_id": "P0-LOW", "status": "ok", "answer": 50, "note": "somme"})}]}}]
+        cas = [
+            {"promptTokenCount": 200, "thoughtsTokenCount": 50, "candidatesTokenCount": -10,
+             "totalTokenCount": 240, "serviceTier": "standard"},
+            {"promptTokenCount": 200, "thoughtsTokenCount": -10, "candidatesTokenCount": 50,
+             "totalTokenCount": 240, "serviceTier": "standard"},
+            {"promptTokenCount": -10, "thoughtsTokenCount": 50, "candidatesTokenCount": 200,
+             "totalTokenCount": 240, "serviceTier": "standard"},
+            {"promptTokenCount": 200, "thoughtsTokenCount": 0, "candidatesTokenCount": 0,
+             "totalTokenCount": 200, "cachedContentTokenCount": -1, "serviceTier": "standard"},
+            {"promptTokenCount": 200, "thoughtsTokenCount": 0, "candidatesTokenCount": 0,
+             "totalTokenCount": 200, "toolUsePromptTokenCount": -1, "serviceTier": "standard"},
+            {"promptTokenCount": 200, "thoughtsTokenCount": 0, "candidatesTokenCount": 0,
+             "totalTokenCount": 200, "toolUsePromptTokenCount": False, "serviceTier": "standard"},
+        ]
+        for usage in cas:
+            with self.subTest(usage=usage):
+                out = self._repondre({"modelVersion": "gemini-4-neon", "usageMetadata": usage, "candidates": valide})
+                self.assertEqual((out.code, out.halt), (25, True))
+
+    def test_parties_non_demandees_refusees(self):
+        usage = {"promptTokenCount": 200, "candidatesTokenCount": 37, "thoughtsTokenCount": 3,
+                 "totalTokenCount": 240, "serviceTier": "standard"}
+        texte_ok = {"text": json.dumps({"probe_id": "P0-LOW", "status": "ok", "answer": 50, "note": "somme"})}
+        cas = [
+            ("functionCall", [{"finishReason": "STOP", "content": {"parts": [
+                {"functionCall": {"name": "search", "args": {"q": "test"}}}, texte_ok]}}]),
+            ("executableCode", [{"finishReason": "STOP", "content": {"parts": [
+                {"executableCode": {"language": "PYTHON", "code": "print(50)"}}, texte_ok]}}]),
+            ("codeExecutionResult", [{"finishReason": "STOP", "content": {"parts": [
+                {"codeExecutionResult": {"outcome": "OUTCOME_OK", "output": "50"}}, texte_ok]}}]),
+            ("inlineData", [{"finishReason": "STOP", "content": {"parts": [
+                {"inlineData": {"mimeType": "text/plain", "data": "e30="}}, texte_ok]}}]),
+            ("fileData", [{"finishReason": "STOP", "content": {"parts": [
+                {"fileData": {"mimeType": "text/plain", "fileUri": "https://example.invalid/a"}}, texte_ok]}}]),
+            ("texte_plus_appel", [{"finishReason": "STOP", "content": {"parts": [
+                {**texte_ok, "functionCall": {"name": "search"}}]}}]),
+            ("groundingMetadata", [{"finishReason": "STOP", "content": {"parts": [texte_ok]},
+                                    "groundingMetadata": {"webSearchQueries": ["test"]}}]),
+            ("groundingMetadata_vide", [{"finishReason": "STOP", "content": {"parts": [texte_ok]},
+                                         "groundingMetadata": {}}]),
+            ("urlContextMetadata", [{"finishReason": "STOP", "content": {"parts": [texte_ok]},
+                                     "urlContextMetadata": {"urlMetadata": []}}]),
+            ("malformed_function_call", [{"finishReason": "MALFORMED_FUNCTION_CALL"}]),
+        ]
+        for label, candidates in cas:
+            with self.subTest(cas=label):
+                out = self._repondre({"modelVersion": "gemini-4-neon", "usageMetadata": usage,
+                                      "candidates": candidates})
+                self.assertEqual((out.code, out.halt), (25, True))
+
+        out_lot = self._repondre({"modelVersion": "gemini-4-neon",
+                                  "usageMetadata": dict(usage, serviceTier="batch"),
+                                  "candidates": cas[0][1]}, 7)
+        self.assertEqual((out_lot.code, out_lot.halt), (25, True))
+        self.counts(1, 1, 0)
+
+        out_sig = self._repondre({
+            "modelVersion": "gemini-4-neon",
+            "usageMetadata": usage,
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [
+                {"text": "résumé", "thought": True, "thoughtSignature": "sig-ok"},
+                texte_ok,
+            ]}}],
+        })
+        self.assertEqual(out_sig.code, 0)
+
+    def test_reserve_asynchrone_controle_tarif_batch(self):
+        taux = {
+            "standard": dict(input=Decimal(3), output=Decimal(15)),
+            "batch": dict(input=Decimal(3), output=Decimal(200)),
+        }
+        for agent in ("gemini", "claude"):
+            with self.subTest(agent=agent):
+                book = empty()
+                with patch("phase0.budget_guard.prices", return_value=taux):
+                    for _ in range(6):
+                        wid = str(uuid4())
+                        reserve(book, wid, agent, 100, today=TODAY)
+                        settle(book, wid, 1)
+                    with self.assertRaises(Blocked) as exc:
+                        reserve(book, str(uuid4()), agent, 100, asynchronous=True, today=TODAY)
+                self.assertEqual(exc.exception.code, 21)
+                self.assertEqual(len(book["entries"]), 6)
+
+        book_gpt = empty()
+        with patch("phase0.budget_guard.prices", return_value=taux):
+            for _ in range(6):
+                wid = str(uuid4())
+                reserve(book_gpt, wid, "chatgpt", 100, today=TODAY)
+                settle(book_gpt, wid, 1)
+            reserve(book_gpt, str(uuid4()), "chatgpt", 100, asynchronous=True, today=TODAY)
+        self.assertEqual(len(book_gpt["entries"]), 7)
+
 
 if __name__ == "__main__":
     unittest.main()

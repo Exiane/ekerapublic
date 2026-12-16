@@ -170,10 +170,10 @@ def reserve(book, wid, agent, now, asynchronous=False, *, today=None, extra=None
         book["tests"].append(wid)
         return
     rate = prices(agent, today)
-    token_limit(rate["standard"], MAX_INPUT)
     number = len(own) + 1
     require(number <= 10, 21)
     require(asynchronous == (number == ASYNC_CALL), 24)
+    token_limit(rate["batch" if asynchronous and agent != "chatgpt" else "standard"], MAX_INPUT)
     # Les appels de réserve exigent un choix explicite de la sonde à reprendre.
     require(number <= 7 or (type(extra) is int and 1 <= extra <= 6), 24)
     require(not light or number > 7, 24)

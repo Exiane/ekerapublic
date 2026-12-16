@@ -15,7 +15,7 @@ def schema(name):
 PROBE = Draft202012Validator(schema("probe"))
 REPORT = Draft202012Validator(schema("report"))
 SECRET = re.compile(r"fausse.cle|fake.key|bearer|sk[-_]|gh[pousr]_|github_pat_|"
-                    r"api[-_]?key|token=|private.key|@|[a-z0-9_-]{40,}", re.I)
+                    r"AIza|api[-_]?key|token=|private.key|@|[a-z0-9_-]{40,}", re.I)
 
 
 def grade(text, probe, cut):

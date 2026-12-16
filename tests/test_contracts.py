@@ -58,6 +58,19 @@ class Contracts(unittest.TestCase):
                 publish(folder / "bad", book, results, [obs], 0)
             self.assertFalse((folder / "bad").exists())
 
+    def test_secret_google_aiza(self):
+        results = [fixture(a) for a in [*MODELS, "codex", "antigravity"]]
+        results[0]["c02_source_url"] = "https://example.invalid/AIzaSy0123456789abcdefABCDEF_-012345678"
+        book = empty()
+        entry = reserve(book, str(uuid4()), "gemini", 100, today=TODAY)
+        obs = observation(entry, "P0-LOW", "low")
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        target = folder / "report.json"
+        with self.assertRaises(Blocked) as exc:
+            publish(target, book, results, [obs], 0)
+        self.assertEqual(exc.exception.code, 23)
+        self.assertFalse(target.exists())
+
     def test_pricing(self):
         for agent in MODELS:
             rate = prices(agent, TODAY)["standard"]

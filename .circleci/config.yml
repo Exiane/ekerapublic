@@ -1,0 +1,186 @@
+version: 2.1
+
+executors:
+  small:
+    docker:
+      - image: cimg/python:3.12.14
+    resource_class: small
+
+jobs:
+  essais:
+    executor: small
+    steps:
+      - checkout
+      - run:
+          name: Essais hors ligne
+          command: timeout -k 10 4m python3 -B -m unittest -v
+          no_output_timeout: 3m
+  reserver:
+    executor: small
+    parameters: &params
+      agent: {type: enum, enum: [chatgpt, claude]}
+      variant: {type: enum, enum: [ordinaire, c07]}
+    steps:
+      - checkout
+      - run:
+          command: timeout -k 10 2m python3 -B -m phase0.ci reserver << parameters.agent >> << parameters.variant >>
+          no_output_timeout: 2m
+  appeler:
+    executor: small
+    parameters: *params
+    steps:
+      - checkout
+      - run:
+          command: timeout -k 10 15s python3 -B -m phase0.ci prepare << parameters.agent >> << parameters.variant >>
+          no_output_timeout: 1m
+      - save_cache:
+          key: 'p0-claim-{{ .Environment.CIRCLE_WORKFLOW_ID }}-fin'
+          paths: [/tmp/p0-claim]
+      - run:
+          command: timeout -k 10 5s python3 -B -m phase0.ci clear << parameters.agent >> << parameters.variant >>
+          no_output_timeout: 1m
+      - restore_cache:
+          keys: ['p0-claim-{{ .Environment.CIRCLE_WORKFLOW_ID }}-fin']
+      - run:
+          command: timeout -k 10 155s python3 -B -m phase0.ci appeler << parameters.agent >> << parameters.variant >>
+          no_output_timeout: 3m
+      - persist_to_workspace:
+          root: /tmp
+          paths: [p0-job]
+      - run:
+          command: timeout -k 10 5s python3 -B -m phase0.ci status << parameters.agent >> << parameters.variant >>
+          no_output_timeout: 1m
+  lire:
+    executor: small
+    parameters: *params
+    steps:
+      - checkout
+      - attach_workspace: {at: /tmp}
+      - run:
+          command: timeout -k 10 115s python3 -B -m phase0.ci lire << parameters.agent >> << parameters.variant >>
+          no_output_timeout: 2m
+      - persist_to_workspace:
+          root: /tmp
+          paths: [p0-job/result.json]
+      - run:
+          command: timeout -k 10 5s python3 -B -m phase0.ci status << parameters.agent >> << parameters.variant >>
+          no_output_timeout: 1m
+  solder:
+    executor: small
+    parameters: *params
+    steps:
+      - checkout
+      - attach_workspace: {at: /tmp}
+      - run:
+          command: timeout -k 10 2m python3 -B -m phase0.ci solder << parameters.agent >> << parameters.variant >>
+          no_output_timeout: 2m
+
+job-groups:
+  appel-chatgpt-ordinaire:
+    jobs:
+      - reserver:
+          agent: chatgpt
+          variant: ordinaire
+          context: [ekera-p0-journal]
+      - appeler:
+          agent: chatgpt
+          variant: ordinaire
+          context: [ekera-p0-chatgpt]
+          requires: [reserver]
+      - solder:
+          agent: chatgpt
+          variant: ordinaire
+          context: [ekera-p0-journal]
+          requires: [{appeler: terminal}]
+  appel-chatgpt-c07:
+    jobs:
+      - reserver:
+          agent: chatgpt
+          variant: c07
+          context: [ekera-p0-journal]
+      - appeler:
+          agent: chatgpt
+          variant: c07
+          context: [ekera-p0-chatgpt]
+          requires: [reserver]
+      - lire:
+          agent: chatgpt
+          variant: c07
+          context: [ekera-p0-chatgpt]
+          requires: [appeler]
+      - solder:
+          agent: chatgpt
+          variant: c07
+          context: [ekera-p0-journal]
+          requires: [{lire: terminal}]
+  appel-claude-ordinaire:
+    jobs:
+      - reserver:
+          agent: claude
+          variant: ordinaire
+          context: [ekera-p0-journal]
+      - appeler:
+          agent: claude
+          variant: ordinaire
+          context: [ekera-p0-claude]
+          requires: [reserver]
+      - solder:
+          agent: claude
+          variant: ordinaire
+          context: [ekera-p0-journal]
+          requires: [{appeler: terminal}]
+  appel-claude-c07:
+    jobs:
+      - reserver:
+          agent: claude
+          variant: c07
+          context: [ekera-p0-journal]
+      - appeler:
+          agent: claude
+          variant: c07
+          context: [ekera-p0-claude]
+          requires: [reserver]
+      - lire:
+          agent: claude
+          variant: c07
+          context: [ekera-p0-claude]
+          requires: [appeler]
+      - solder:
+          agent: claude
+          variant: c07
+          context: [ekera-p0-journal]
+          requires: [{lire: terminal}]
+
+workflows:
+  # MAX_PIPELINES = 62. Recaler avant la première série si des numéros sont déjà consommés.
+  a-blanc:
+    when: &MAX_PIPELINES pipeline.number <= 62
+    jobs:
+      - essais:
+          filters:
+            branches:
+              ignore: [main, phase0-control, phase0-journal]
+  appel-chatgpt-ordinaire:
+    when: *MAX_PIPELINES
+    jobs:
+      - appel-chatgpt-ordinaire:
+          serial-group: ekera-phase0-paid
+          filters: 'pipeline.git.branch == "main" and false'
+  appel-chatgpt-c07:
+    when: *MAX_PIPELINES
+    jobs:
+      - appel-chatgpt-c07:
+          serial-group: ekera-phase0-paid
+          filters: 'pipeline.git.branch == "main" and false'
+  appel-claude-ordinaire:
+    when: *MAX_PIPELINES
+    jobs:
+      - appel-claude-ordinaire:
+          serial-group: ekera-phase0-paid
+          filters: 'pipeline.git.branch == "main" and false'
+  appel-claude-c07:
+    when: *MAX_PIPELINES
+    jobs:
+      - appel-claude-c07:
+          serial-group: ekera-phase0-paid
+          filters: 'pipeline.git.branch == "main" and false'

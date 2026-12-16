@@ -1,0 +1,13 @@
+# Python 3.12. Empreintes SHA-256 des distributions à compléter hors de cet environnement.
+# Toute installation doit rester bloquée jusqu'à vérification de toutes les empreintes.
+--require-hashes
+jsonschema==4.26.0
+attrs==26.1.0
+jsonschema-specifications==2025.9.1
+referencing==0.37.0
+rpds-py==2026.6.3
+typing_extensions==4.16.0
+PyYAML==6.0.3
+# Lanceur facultatif, version proposée, non installée et non vérifiée.
+# Empreintes et dépendances transitives de pytest à compléter.
+pytest==8.4.2

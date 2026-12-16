@@ -127,11 +127,54 @@ class Contracts(unittest.TestCase):
             jobs = groups[name]["jobs"]
             sequence = ["reserver", "appeler"] + (["lire"] if "c07" in name else []) + ["solder"]
             self.assertEqual([list(j) for j in jobs], [[n] for n in sequence])
-            self.assertEqual(jobs[-1]["solder"]["requires"], [{sequence[-2]: "terminal"}])
             for job, role in zip(jobs, sequence):
                 actor = "journal" if role in ("reserver", "solder") else job[role]["agent"]
                 self.assertEqual(job[role]["context"], ["ekera-p0-" + actor])
                 self.assertNotIn("serial-group", job[role])
+
+    def test_group_dependencies(self):
+        config = yaml.safe_load((ROOT.parent / ".circleci/config.yml").read_text())
+        names = set()
+        for group, spec in config["job-groups"].items():
+            previous = None
+            for job in spec["jobs"]:
+                (role, params), = job.items()
+                with self.subTest(group=group, role=role):
+                    name = params["name"]
+                    self.assertTrue(name)
+                    self.assertNotIn(name, names)
+                    names.add(name)
+                    if previous is None:
+                        self.assertNotIn("requires", params)
+                    else:
+                        dependency = {previous: "terminal"} if role == "solder" else previous
+                        self.assertEqual(params["requires"], [dependency])
+                    previous = name
+
+    def test_dry_run_dependencies(self):
+        config = yaml.safe_load((ROOT.parent / ".circleci/config.yml").read_text())
+        image = ("cimg/python:3.12.14@sha256:"
+                 "e669f9453478898543a474608548453b89ba524956f1a7bb2a3beaa368d7ac35")
+        self.assertEqual(config["executors"]["small"]["docker"], [{"image": image}])
+        for name, job in config["jobs"].items():
+            commands = [s["run"]["command"] for s in job["steps"] if "run" in s]
+            if name == "essais":
+                install, tests = commands
+                self.assertEqual(install.split()[4:], [
+                    "python3", "-m", "pip", "install", "--require-hashes", "--no-deps",
+                    "--only-binary", ":all:", "-r", "requirements-phase0.txt"])
+                self.assertIn("-m unittest", tests)
+            else:
+                self.assertNotIn("pip", str(job))
+        pins = (ROOT.parent / "requirements-phase0.txt").read_text().splitlines()
+        packages = []
+        for line in pins:
+            if not line or line.startswith("#") or line == "--require-hashes":
+                continue
+            self.assertRegex(line, r"^[\w-]+==[0-9.]+ --hash=sha256:[0-9a-f]{64}$")
+            packages.append(line.split("==")[0])
+        self.assertCountEqual(packages, ["jsonschema", "attrs", "jsonschema-specifications",
+                                         "referencing", "rpds-py", "typing_extensions", "PyYAML"])
 
     def test_no_leak_on_error(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))

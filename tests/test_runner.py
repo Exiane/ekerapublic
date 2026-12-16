@@ -10,7 +10,7 @@ from uuid import uuid4
 from phase0.budget_guard import Blocked, control, empty, reserve, settle
 from phase0.claim import Claim
 from phase0.fake_provider import FakeProvider
-from phase0.probe_runner import run
+from phase0.probe_runner import run, writes_cache
 
 TODAY = date(2026, 12, 16)
 
@@ -136,6 +136,63 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result.code, 20)
         self.assertEqual(result.obs["state"], "ANNULATION_CONFIRMEE")
         self.counts(1, 0, 1)
+
+    def test_cancel_before_poll(self):
+        for agent in ("chatgpt", "claude"):
+            for code in (23, 24):
+                with self.subTest(agent=agent, code=code):
+                    self.init("normal", 7, agent)
+                    sent = self.invoke()
+                    self.assertEqual(sent.code, 0)
+                    self.counts(1)
+                    if code == 23:
+                        with patch.object(self.store, "read", side_effect=Blocked(23)):
+                            result = self.invoke(ticket=sent.ticket)
+                    else:
+                        result = self.invoke(ticket=sent.ticket, now=700)
+                    self.assertEqual(result.code, code)
+                    self.counts(1, 0, 1)
+                    self.assertEqual(self.store.book["entries"][-1]["cents"], 15)
+
+    def test_failed_cancel_keeps_original_error(self):
+        def disconnected(method, path, headers, body):
+            self.fake.record("cancel" if path.endswith("/cancel") else "submit")
+            raise ConnectionResetError
+
+        self.init("normal", 7)
+        sent = self.invoke()
+        self.counts(1)
+        with patch.object(self.fake, "request", disconnected):
+            result = self.invoke(ticket=sent.ticket, now=700)
+        self.assertEqual(result.code, 24)
+        self.counts(1, 0, 1)
+        self.assertEqual(self.store.book["entries"][-1]["cents"], 15)
+
+    def test_failed_async_result_cancels_once(self):
+        for agent in ("chatgpt", "claude"):
+            self.init("invalid", 7, agent)
+            sent = self.invoke()
+            result = self.invoke(ticket=sent.ticket)
+            self.assertEqual(result.code, 1)
+            self.assertEqual(result.obs["format"], "FAIL")
+            self.assertEqual(result.obs["state"], "ANNULATION_CONFIRMEE")
+            self.counts(1, 2 if agent == "claude" else 1, 1)
+
+    def test_invalid_ticket_never_cancels(self):
+        for agent in ("chatgpt", "claude"):
+            self.init("normal", 7, agent)
+            with patch.object(self.store, "read", side_effect=Blocked(23)) as read:
+                self.assertEqual(self.invoke(ticket="../invalid").code, 24)
+                read.assert_not_called()
+            self.counts(0)
+
+    def test_cache_writes(self):
+        for value, expected in ((None, False), (0, False), (1, True)):
+            for usage in ({"cache_creation_input_tokens": value},
+                          {"cache_creation": {"ephemeral_5m_input_tokens": value}},
+                          {"details": [{"cache_write_tokens": value}]}):
+                with self.subTest(usage=usage):
+                    self.assertIs(writes_cache(usage), expected)
 
     def test_n10(self):
         self.interrupt(22, "unconfirmed", False)

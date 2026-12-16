@@ -3,7 +3,7 @@ version: 2.1
 executors:
   small:
     docker:
-      - image: cimg/python:3.12.14
+      - image: cimg/python:3.12.14@sha256:e669f9453478898543a474608548453b89ba524956f1a7bb2a3beaa368d7ac35
     resource_class: small
 
 jobs:
@@ -12,9 +12,13 @@ jobs:
     steps:
       - checkout
       - run:
+          name: Installation des dépendances de test
+          command: 'timeout -k 10 2m python3 -m pip install --require-hashes --no-deps --only-binary :all: -r requirements-phase0.txt'
+          no_output_timeout: 2m
+      - run:
           name: Essais hors ligne
-          command: timeout -k 10 4m python3 -B -m unittest -v
-          no_output_timeout: 3m
+          command: timeout -k 10 2m python3 -B -m unittest -v
+          no_output_timeout: 2m
   reserver:
     executor: small
     parameters: &params
@@ -79,77 +83,91 @@ job-groups:
   appel-chatgpt-ordinaire:
     jobs:
       - reserver:
+          name: reserver-chatgpt-ordinaire
           agent: chatgpt
           variant: ordinaire
           context: [ekera-p0-journal]
       - appeler:
+          name: appeler-chatgpt-ordinaire
           agent: chatgpt
           variant: ordinaire
           context: [ekera-p0-chatgpt]
-          requires: [reserver]
+          requires: [reserver-chatgpt-ordinaire]
       - solder:
+          name: solder-chatgpt-ordinaire
           agent: chatgpt
           variant: ordinaire
           context: [ekera-p0-journal]
-          requires: [{appeler: terminal}]
+          requires: [{appeler-chatgpt-ordinaire: terminal}]
   appel-chatgpt-c07:
     jobs:
       - reserver:
+          name: reserver-chatgpt-c07
           agent: chatgpt
           variant: c07
           context: [ekera-p0-journal]
       - appeler:
+          name: appeler-chatgpt-c07
           agent: chatgpt
           variant: c07
           context: [ekera-p0-chatgpt]
-          requires: [reserver]
+          requires: [reserver-chatgpt-c07]
       - lire:
+          name: lire-chatgpt-c07
           agent: chatgpt
           variant: c07
           context: [ekera-p0-chatgpt]
-          requires: [appeler]
+          requires: [appeler-chatgpt-c07]
       - solder:
+          name: solder-chatgpt-c07
           agent: chatgpt
           variant: c07
           context: [ekera-p0-journal]
-          requires: [{lire: terminal}]
+          requires: [{lire-chatgpt-c07: terminal}]
   appel-claude-ordinaire:
     jobs:
       - reserver:
+          name: reserver-claude-ordinaire
           agent: claude
           variant: ordinaire
           context: [ekera-p0-journal]
       - appeler:
+          name: appeler-claude-ordinaire
           agent: claude
           variant: ordinaire
           context: [ekera-p0-claude]
-          requires: [reserver]
+          requires: [reserver-claude-ordinaire]
       - solder:
+          name: solder-claude-ordinaire
           agent: claude
           variant: ordinaire
           context: [ekera-p0-journal]
-          requires: [{appeler: terminal}]
+          requires: [{appeler-claude-ordinaire: terminal}]
   appel-claude-c07:
     jobs:
       - reserver:
+          name: reserver-claude-c07
           agent: claude
           variant: c07
           context: [ekera-p0-journal]
       - appeler:
+          name: appeler-claude-c07
           agent: claude
           variant: c07
           context: [ekera-p0-claude]
-          requires: [reserver]
+          requires: [reserver-claude-c07]
       - lire:
+          name: lire-claude-c07
           agent: claude
           variant: c07
           context: [ekera-p0-claude]
-          requires: [appeler]
+          requires: [appeler-claude-c07]
       - solder:
+          name: solder-claude-c07
           agent: claude
           variant: c07
           context: [ekera-p0-journal]
-          requires: [{lire: terminal}]
+          requires: [{lire-claude-c07: terminal}]
 
 workflows:
   # MAX_PIPELINES = 62. Recaler avant la première série si des numéros sont déjà consommés.

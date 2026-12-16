@@ -89,7 +89,7 @@ def writes_cache(data, writing=False):
                    for k, v in data.items())
     if isinstance(data, list):
         return any(writes_cache(v, writing) for v in data)
-    return writing and data != 0
+    return writing and data is not None and data != 0
 
 
 def measure(api, data, obs, rate, limit, asynchronous):
@@ -152,15 +152,17 @@ def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
         # Verrou de l'étape à blanc. Aucun accès aux API publiques.
         require(transport is not None or address in ("http://127.0.0.1", "http://[::1]")
                 or (address or "").startswith(("http://127.0.0.1:", "http://[::1]:")), 20)
+        require(api is not None, 24)
         if ticket is None:
             store.check()
+        else:
+            # La requête est déjà partie, même si le journal devient indisponible.
+            rid = adapters.identifier(ticket, api)
         book = store.read()
         entry = active(book, wid, agent, clock(), os.environ.get("CIRCLE_NODE_TOTAL"))
         number = entry["number"]
         asynchronous = number == 7
-        if ticket is not None:
-            require(asynchronous, 24)
-            rid = adapters.identifier(ticket, api)
+        require(rid is None or asynchronous, 24)
         name, effort = PLAN[entry["plan"] - 1]
         obs = observation(entry, name, effort)
         if rid is not None:
@@ -198,19 +200,22 @@ def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
                     break
             else:
                 raise Blocked(22)
+            require(obs["state"] == "TERMINE", 1)
         obs["total_s"] = time.monotonic() - start
         return Outcome(int(obs["state"] != "TERMINE"), obs, quota=quota)
     except (Blocked, OSError, ValueError, KeyError, TypeError) as exc:
         code = exc.code if isinstance(exc, Blocked) else 23
+        if rid is not None:
+            # L'annulation ne dépend pas de la création d'une observation.
+            confirmed = False
+            try:
+                confirmed = supervised(cancel, lambda: None, time.monotonic() + 5, 10)
+            except (Blocked, OSError, ValueError):
+                pass
+            if obs is not None:
+                obs["state"] = "ANNULATION_CONFIRMEE" if confirmed else "ANNULATION_DEMANDEE"
+        elif obs is not None and code == 22:
+            obs["state"] = "DELAI"
         if obs is not None:
-            if code == 22:
-                obs["state"] = "DELAI"
-            if rid is not None:
-                obs["state"] = "ANNULATION_DEMANDEE"
-                try:
-                    if supervised(cancel, lambda: None, time.monotonic() + 5, 10):
-                        obs["state"] = "ANNULATION_CONFIRMEE"
-                except (Blocked, OSError, ValueError):
-                    pass
             obs["total_s"] = time.monotonic() - start
         return Outcome(code, obs, halt=code in (2, 25))

@@ -63,9 +63,10 @@ class Contracts(unittest.TestCase):
             rate = prices(agent, TODAY)["standard"]
             limit = token_limit(rate, 2000)
             self.assertEqual(limit, 4000)
-            self.assertEqual(cents(rate, 2000, limit, True), 6)
-            raw = (Decimal("2.50") * 2000 + rate["output"] * limit) * Decimal("1.32") / 10**6
-            self.assertEqual(raw, Decimal("0.0594"))
+            gemini = agent == "gemini"
+            self.assertEqual(cents(rate, 2000, limit, True), 9 if gemini else 6)
+            raw = (max(Decimal("2.50"), rate["input"]) * 2000 + rate["output"] * limit) * Decimal("1.32") / 10**6
+            self.assertEqual(raw, Decimal("0.08712" if gemini else "0.0594"))
             for length, output in [(2001, 10), (2000, 200)]:
                 with self.assertRaises(Blocked) as exc:
                     token_limit(dict(rate, output=Decimal(output)), length)

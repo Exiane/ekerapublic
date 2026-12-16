@@ -49,6 +49,6 @@ def request(api, method, path, payload=None, *, transport=None, address=None):
 
 
 def identifier(value, api):
-    prefix = "resp_" if api.NAME == "chatgpt" else "msgbatch_"
+    prefix = {"chatgpt": "resp_", "claude": "msgbatch_", "gemini": "batches/"}[api.NAME]
     require(type(value) is str and re.fullmatch(prefix + r"[a-zA-Z0-9_-]{1,120}", value), 24)
     return value

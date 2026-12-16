@@ -12,6 +12,11 @@
       "standard": { "input": 2.0, "output": 10.0 },
       "batch": { "input": 1.0, "output": 5.0 },
       "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    "gemini-4-neon": {
+      "standard": { "input": 3.0, "output": 15.0 },
+      "batch": { "input": 1.5, "output": 7.5 },
+      "source": "https://aistudio.google.com/docs/pricing"
     }
   }
 }

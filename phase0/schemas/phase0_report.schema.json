@@ -5,7 +5,7 @@
   "required": ["mission", "protocol_version", "executed_at_utc", "pricing_sha256", "ia_cap_eur", "reserved_eur", "billed_eur", "unsettled_eur", "ci_cap_credits", "ci_credits_used", "human_minutes", "results", "observations"],
   "properties": {
     "mission": { "const": "TEST-CONNEXION-EKERA-PHASE-0" },
-    "protocol_version": { "const": "2.2" },
+    "protocol_version": { "const": "2.3" },
     "executed_at_utc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
     "pricing_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "ia_cap_eur": { "const": 3.0 },
@@ -15,7 +15,7 @@
     "ci_cap_credits": { "const": 2000 },
     "ci_credits_used": { "type": "number", "minimum": 0 },
     "human_minutes": { "type": "number", "minimum": 0 },
-    "results": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "$ref": "#/$defs/result" } },
+    "results": { "type": "array", "minItems": 5, "maxItems": 5, "items": { "$ref": "#/$defs/result" } },
     "observations": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/observation" } }
   },
   "$defs": {
@@ -27,7 +27,7 @@
       "additionalProperties": false,
       "required": ["agent", "scope", "calls_used", "c01_auth", "c02_mode_c", "c02_mode_b", "c02_source_url", "c02_checked_on", "c04_effort", "c05_quota", "c06_trigger", "c06_human_actions", "c07_async", "c11_safety", "mode_c_usable", "comparison_with_a", "reason_codes"],
       "properties": {
-        "agent": { "enum": ["antigravity", "codex", "claude", "chatgpt"] },
+        "agent": { "enum": ["antigravity", "codex", "claude", "chatgpt", "gemini"] },
         "scope": { "enum": ["API_PAYANTE", "ETUDE_A_BLANC"] },
         "calls_used": { "type": "integer", "minimum": 0, "maximum": 10 },
         "c01_auth": { "enum": ["PASS", "FAIL", "NON_APPLICABLE", "ARRETE"] },
@@ -51,8 +51,8 @@
       "additionalProperties": false,
       "required": ["local_id", "agent", "surface_tested", "probe_id", "effort", "variant", "model_requested", "model_served", "state", "reserved_eur", "estimated_eur", "billed_eur", "tokens_in", "tokens_cached", "tokens_out", "tokens_reasoning", "queue_s", "boot_s", "inference_s", "total_s", "ci_seconds", "ci_resource_class", "poll_count", "format", "correct"],
       "properties": {
-        "local_id": { "type": "string", "pattern": "^P0-(chatgpt|claude)-[0-9]{2}$" },
-        "agent": { "enum": ["claude", "chatgpt"] },
+        "local_id": { "type": "string", "pattern": "^P0-(chatgpt|claude|gemini)-[0-9]{2}$" },
+        "agent": { "enum": ["claude", "chatgpt", "gemini"] },
         "surface_tested": { "const": "API_DIRECTE" },
         "probe_id": { "enum": ["P0-LOW", "P0-HIGH"] },
         "effort": { "enum": ["low", "high"] },

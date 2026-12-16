@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from .budget_guard import Blocked, active, require, reserve, settle, workflow
+from .budget_guard import DRY_ONLY, Blocked, active, require, reserve, settle, workflow
 from .claim import Claim
 from .journal import GitJournal
 from .probe_runner import run
@@ -87,6 +87,7 @@ def execute(step, agent, asynchronous, store, wid, claim, directory, **options):
 def main():
     try:
         step, agent, variant = sys.argv[1:]
+        require(agent not in DRY_ONLY, 20)
         require(C11_VERIFIED and agent in COMPLIANCE, 20)
         source, checked = COMPLIANCE[agent]
         require(source.startswith("https://") and checked, 20)

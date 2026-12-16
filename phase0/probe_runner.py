@@ -9,13 +9,13 @@ from dataclasses import dataclass
 from multiprocessing.sharedctypes import RawValue
 
 from . import adapters
-from .adapters import chatgpt, claude
+from .adapters import chatgpt, claude, gemini
 from .budget_guard import (Blocked, MODELS, PLAN, active, cents, integer, prices,
                            probe, require, token_limit)
 from .reconcile_ledger import ASYNC_CALL, TTL
 from .report import PROBE, grade, observation
 
-APIS = {"chatgpt": chatgpt, "claude": claude}
+APIS = {"chatgpt": chatgpt, "claude": claude, "gemini": gemini}
 CALL_WINDOW = 120
 ASYNC_WINDOW = 180 + 120  # Durées maximales des jobs de soumission et de lecture.
 
@@ -98,6 +98,8 @@ def writes_cache(data, writing=False):
 
 
 def measure(api, data, obs, rate, limit, asynchronous):
+    if api is gemini:
+        data = api.adapt(data)
     require(data.get("model") == MODELS[api.NAME], 25)
     require(isinstance(data.get("usage"), dict), 25)
     tier, tokens, cut, text = api.decode(data, asynchronous)
@@ -105,6 +107,9 @@ def measure(api, data, obs, rate, limit, asynchronous):
     n_in, cached, n_out, reasoning = tokens
     require(all(v is None or integer(v) for v in tokens), 25)
     require((n_in or 0) <= 2000 and (n_out or 0) <= limit, 25)
+    # Cache compris dans l'entrée (sauf chez Claude, qui le compte à part), raisonnement compris dans la sortie.
+    require(api is claude or (cached or 0) <= (n_in or 0), 25)
+    require((reasoning or 0) <= (n_out or 0), 25)
     fmt, correct = grade(text, obs["probe_id"], cut)
     estimate = None
     if n_in is not None and n_out is not None:
@@ -138,19 +143,22 @@ def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
         return adapters.request(api, method, path, body, **options)
 
     def cancel():
-        response, _ = call("POST", api.PATH + "/" + rid + "/cancel")
+        response, _ = call("POST", api.PATH + "/" + rid + (":cancel" if api is gemini else "/cancel"))
         if api.terminal(response, rid):
             terminal.value = True
         return api.cancelled(response, rid)
 
     def send():
-        path = "/v1/messages" if api is claude and not asynchronous else api.PATH
+        if api is gemini:
+            path = api.submit(asynchronous)
+        else:
+            path = "/v1/messages" if api is claude and not asynchronous else api.PATH
         data, limited = call("POST", path, payload)
         if asynchronous:
-            remote = adapters.identifier(data["id"], api)
+            remote = adapters.identifier(data["name" if api is gemini else "id"], api)
             if api.terminal(data, remote):
                 terminal.value = True
-            return remote, limited, api is claude or data.get("service_tier") == "default"
+            return remote, limited, api is not chatgpt or data.get("service_tier") == "default"
         return measure(api, data, obs, rate, limit, False), limited, True
 
     def read():
@@ -182,7 +190,7 @@ def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
         obs = observation(entry, name, effort)
         if rid is not None:
             store.check()
-        rate = prices(agent, today)["batch" if asynchronous and api is claude else "standard"]
+        rate = prices(agent, today)["batch" if asynchronous and api is not chatgpt else "standard"]
         prompt = probe(name)
         # Borne prudente en octets UTF-8 du corps complet, schéma compris.
         limit = token_limit(rate, len(prompt.encode()))

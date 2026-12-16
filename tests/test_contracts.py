@@ -58,14 +58,28 @@ class Contracts(unittest.TestCase):
                 publish(folder / "bad", book, results, [obs], 0)
             self.assertFalse((folder / "bad").exists())
 
+    def test_secret_google_aiza(self):
+        results = [fixture(a) for a in [*MODELS, "codex", "antigravity"]]
+        results[0]["c02_source_url"] = "https://example.invalid/AIzaSy0123456789abcdefABCDEF_-012345678"
+        book = empty()
+        entry = reserve(book, str(uuid4()), "gemini", 100, today=TODAY)
+        obs = observation(entry, "P0-LOW", "low")
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        target = folder / "report.json"
+        with self.assertRaises(Blocked) as exc:
+            publish(target, book, results, [obs], 0)
+        self.assertEqual(exc.exception.code, 23)
+        self.assertFalse(target.exists())
+
     def test_pricing(self):
         for agent in MODELS:
             rate = prices(agent, TODAY)["standard"]
             limit = token_limit(rate, 2000)
             self.assertEqual(limit, 4000)
-            self.assertEqual(cents(rate, 2000, limit, True), 6)
-            raw = (Decimal("2.50") * 2000 + rate["output"] * limit) * Decimal("1.32") / 10**6
-            self.assertEqual(raw, Decimal("0.0594"))
+            gemini = agent == "gemini"
+            self.assertEqual(cents(rate, 2000, limit, True), 9 if gemini else 6)
+            raw = (max(Decimal("2.50"), rate["input"]) * 2000 + rate["output"] * limit) * Decimal("1.32") / 10**6
+            self.assertEqual(raw, Decimal("0.08712" if gemini else "0.0594"))
             for length, output in [(2001, 10), (2000, 200)]:
                 with self.assertRaises(Blocked) as exc:
                     token_limit(dict(rate, output=Decimal(output)), length)

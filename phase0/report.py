@@ -15,7 +15,7 @@ def schema(name):
 PROBE = Draft202012Validator(schema("probe"))
 REPORT = Draft202012Validator(schema("report"))
 SECRET = re.compile(r"fausse.cle|fake.key|bearer|sk[-_]|gh[pousr]_|github_pat_|"
-                    r"api[-_]?key|token=|private.key|@|[a-z0-9_-]{40,}", re.I)
+                    r"AIza|api[-_]?key|token=|private.key|@|[a-z0-9_-]{40,}", re.I)
 
 
 def grade(text, probe, cut):
@@ -40,7 +40,7 @@ def grade(text, probe, cut):
 
 def observation(e, probe, effort):
     agent = e["agent"]
-    variant = "SYNCHRONE" if e["number"] != 7 else ("BATCH" if agent == "claude" else "BACKGROUND")
+    variant = "SYNCHRONE" if e["number"] != 7 else ("BACKGROUND" if agent == "chatgpt" else "BATCH")
     return dict(local_id=f"P0-{agent}-{e['number']:02}", agent=agent, surface_tested="API_DIRECTE",
                 probe_id=probe, effort=effort, variant=variant, model_requested=MODELS[agent],
                 model_served=None, state="ECHEC", reserved_eur=0.15, estimated_eur=None,
@@ -73,7 +73,7 @@ def publish(path, book, results, observations, human_minutes):
         r["calls_used"] = sum(e["agent"] == r["agent"] for e in entries)
     billed = [o["billed_eur"] for o in observations]
     total = sum(billed) if len(billed) == len(entries) and None not in billed else None
-    data = dict(mission="TEST-CONNEXION-EKERA-PHASE-0", protocol_version="2.2",
+    data = dict(mission="TEST-CONNEXION-EKERA-PHASE-0", protocol_version="2.3",
                 executed_at_utc=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 pricing_sha256=PRICING, ia_cap_eur=3.0, reserved_eur=len(entries)*15/100,
                 billed_eur=total, unsettled_eur=sum(e["cents"] for e in entries

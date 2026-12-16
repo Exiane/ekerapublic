@@ -9,12 +9,14 @@ from uuid import UUID
 from .reconcile_ledger import ASYNC_CALL, RESERVE, TTL, reconcile
 
 ROOT = Path(__file__).parent
-PRICING = "9365d0de1d2a8c514bf70cb334586ca3f016eb08d02606c4285865d425b87213"
+PRICING = "c00c83263b01b4ae24926e745b109b92d4dabe6187febb04a5aea016cd117d3e"
 PROBES = {
     "P0-LOW": "82e5be4ea3fc5a9a33c61d97d40dcbf99a4e94ea3fe5f27c202c6ecd14631c55",
     "P0-HIGH": "9c584a02072c2d02c3879cfd3f217248f16a2ba69d641ceee4caf25dcf49626f",
 }
-MODELS = {"chatgpt": "gpt-6.2-sol", "claude": "claude-sonnet-5-5"}
+MODELS = {"chatgpt": "gpt-6.2-sol", "claude": "claude-sonnet-5-5", "gemini": "gemini-4-neon"}
+# Aucun appel réel avant un plafond propre, décidé à part. Les plafonds communs ne changent pas.
+DRY_ONLY = {"gemini"}
 MAX_INPUT = 2000
 GROUP_LIMIT = 1140
 REAL_STOP = 1700
@@ -168,10 +170,10 @@ def reserve(book, wid, agent, now, asynchronous=False, *, today=None, extra=None
         book["tests"].append(wid)
         return
     rate = prices(agent, today)
-    token_limit(rate["standard"], MAX_INPUT)
     number = len(own) + 1
     require(number <= 10, 21)
     require(asynchronous == (number == ASYNC_CALL), 24)
+    token_limit(rate["batch" if asynchronous and agent != "chatgpt" else "standard"], MAX_INPUT)
     # Les appels de réserve exigent un choix explicite de la sonde à reprendre.
     require(number <= 7 or (type(extra) is int and 1 <= extra <= 6), 24)
     require(not light or number > 7, 24)

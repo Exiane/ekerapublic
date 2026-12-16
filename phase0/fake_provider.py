@@ -25,13 +25,16 @@ class FakeProvider:
 
     def request(self, method, path, headers, body):
         claude = path.startswith("/v1/messages")
-        batch = "/batches" in path
-        rid = "msgbatch_test" if claude else "resp_test"
-        auth = headers["x-api-key" if claude else "Authorization"]
+        gemini = path.startswith("/v1beta/")
+        batch = "/batches" in path or ":batch" in path
+        rid = "batches/test" if gemini else "msgbatch_test" if claude else "resp_test"
+        auth = headers["x-goog-api-key" if gemini else "x-api-key" if claude else "Authorization"]
         if "FAUSSE-CLE" not in auth:
             raise ValueError
-        if path.endswith("/cancel"):
+        if path.endswith(("/cancel", ":cancel")):
             self.record("cancel")
+            if gemini:
+                return 200, b"{}", False
             ok = self.mode != "unconfirmed"
             return 200, encode(dict(id=rid, status="cancelled" if ok else "in_progress",
                                     processing_status="ended" if ok else "canceling",
@@ -52,6 +55,13 @@ class FakeProvider:
                 return 302, b"", False
             if self.mode in ("denied", "forbidden"):
                 return (401 if self.mode == "denied" else 403), auth.encode(), False
+            if gemini and batch:
+                receipt = dict(name=rid, metadata={"state": "BATCH_STATE_PENDING"})
+                if self.mode == "no_id":
+                    del receipt["name"]
+                if self.mode == "bad_id":
+                    receipt["name"] = "../invalid"
+                return 200, encode(receipt), False
             if batch or args.get("background"):
                 receipt = dict(id=rid, status="queued", service_tier="default",
                                processing_status="in_progress")
@@ -68,9 +78,11 @@ class FakeProvider:
                 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env={})
                 self.record(f"pids {os.getpid()} {child.pid}")
                 time.sleep(60)
+            if gemini and self.mode == "pending":
+                return 200, encode(dict(name=rid, metadata={"state": "BATCH_STATE_RUNNING"})), False
             if self.mode == "pending":
                 return 200, encode(dict(id=rid, status="queued", processing_status="in_progress")), False
-            if batch and not path.endswith("/results"):
+            if batch and not gemini and not path.endswith("/results"):
                 return 200, encode(dict(id=rid, processing_status="ended")), False
             if self.mode == "kill_result" and batch:
                 self.record("killed")
@@ -90,6 +102,8 @@ class FakeProvider:
         if self.mode == "fenced":
             text = "```json\n" + text + "\n```"
         cut = self.mode == "cut"
+        if gemini:
+            return 200, encode(self.gemini(text, cut, batch)), True
         usage = dict(input_tokens=200, output_tokens=40, cache_creation_input_tokens=int(self.mode == "cache"))
         if claude:
             usage.update(service_tier="batch" if batch else "standard", cache_read_input_tokens=0)
@@ -110,3 +124,26 @@ class FakeProvider:
         if batch:
             response = dict(custom_id="probe", result=dict(type="succeeded", message=response))
         return 200, encode(response), True
+
+    def gemini(self, text, cut, batch):
+        usage = dict(promptTokenCount=200, candidatesTokenCount=37, thoughtsTokenCount=3,
+                     totalTokenCount=240, serviceTier="batch" if batch else "standard")
+        if self.mode == "tier":
+            usage["serviceTier"] = "flex"
+        if self.mode == "missing":
+            del usage["serviceTier"]
+        if self.mode == "hidden":
+            usage["totalTokenCount"] = 900
+        if self.mode == "tool":
+            usage["toolUsePromptTokenCount"] = 5
+        response = dict(modelVersion="gemini-4-carbon" if self.mode == "model" else "gemini-4-neon",
+                        usageMetadata=usage, candidates=[dict(
+                            finishReason="MAX_TOKENS" if cut else "STOP",
+                            content={"role": "model", "parts": [dict(text="résumé", thought=True),
+                                                                dict(text=text)]})])
+        if not batch:
+            return response
+        items = {"inlinedResponses": [dict(metadata={"key": "probe"}, response=response)]}
+        if self.mode == "guide":
+            return dict(name="batches/test", done=True, response=items)
+        return dict(name="batches/test", done=True, response={"output": {"inlinedResponses": items}})

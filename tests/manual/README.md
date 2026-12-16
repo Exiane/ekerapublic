@@ -22,8 +22,10 @@ le contrôle ouvert.
 - **N11, non exécuté**. Après réception par le faux fournisseur, conserver le
   journal dans `before.json`, annuler le workflow entier et relever le statut,
   le compteur et l'absence de démarrage de `solder`. Après expiration, lancer
-  une nouvelle réservation et conserver le journal dans `after.json`. Enregistrer
-  les événements dans `cancellation.json` avec les champs lus par le script.
+  une nouvelle réservation et conserver le journal dans `after.json`. Si l'appel
+  interrompu était asynchrone, vérifier le refus de la même IA (21), puis
+  réserver pour l'autre IA. Enregistrer les événements dans `cancellation.json`
+  avec les champs lus par le script.
   Exécuter `python3 tests/manual/n11.py DOSSIER`.
 - **N12, non exécuté**. Recueillir les quatre décisions de mise à jour des
   références et les trois refus de Context sur une branche de test. Utiliser

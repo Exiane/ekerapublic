@@ -27,8 +27,17 @@ def execute(step, agent, asynchronous, store, wid, claim, directory, **options):
     if step == "reserver":
         def debit(book):
             store.check()
-            reserve(book, wid, agent, int(time.time()), asynchronous, today=options.get("today"))
-        store.update(debit)
+            previous = next((e for e in book["entries"] if e["state"] == "UTILISEE"), None)
+            try:
+                reserve(book, wid, agent, int(time.time()), asynchronous, today=options.get("today"))
+            except Blocked as exc:
+                # Publier la reprise même si elle interdit la réservation demandée.
+                if previous is not None and previous["state"] == "CONFIRMEE" and previous["halt"]:
+                    return exc.code
+                raise
+        refusal = store.update(debit)
+        if refusal is not None:
+            raise Blocked(refusal)
         return 0
     if step == "prepare":
         store.check()
@@ -60,11 +69,12 @@ def execute(step, agent, asynchronous, store, wid, claim, directory, **options):
         document = json.loads(pending.read_bytes())
         require(document["workflow"] == wid and asynchronous and document["ticket"], 24)
         options["ticket"] = document["ticket"]
+        options["terminal_seen"] = document.get("terminal") is True
     outcome = run(store, wid, agent, claim, **options)
     directory.mkdir(exist_ok=True, mode=0o700)
     if outcome.ticket:
         path = pending
-        record = dict(workflow=wid, ticket=outcome.ticket)
+        record = dict(workflow=wid, ticket=outcome.ticket, terminal=outcome.ticket_terminal)
     else:
         path = result
         record = dict(workflow=wid, halt=outcome.halt, observation=outcome.obs)

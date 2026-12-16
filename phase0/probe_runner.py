@@ -6,14 +6,18 @@ import select
 import signal
 import time
 from dataclasses import dataclass
+from multiprocessing.sharedctypes import RawValue
 
 from . import adapters
 from .adapters import chatgpt, claude
 from .budget_guard import (Blocked, MODELS, PLAN, active, cents, integer, prices,
                            probe, require, token_limit)
+from .reconcile_ledger import ASYNC_CALL, TTL
 from .report import PROBE, grade, observation
 
 APIS = {"chatgpt": chatgpt, "claude": claude}
+CALL_WINDOW = 120
+ASYNC_WINDOW = 180 + 120  # Durées maximales des jobs de soumission et de lecture.
 
 
 @dataclass
@@ -23,6 +27,7 @@ class Outcome:
     ticket: str | None = None
     halt: bool = False
     quota: str = "INCONNU"
+    ticket_terminal: bool = False
 
     @property
     def reason(self):
@@ -112,12 +117,16 @@ def measure(api, data, obs, rate, limit, asynchronous):
 
 
 def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
-        timeout=100, interval=10, today=None, clock=time.time):
+        timeout=100, interval=10, today=None, clock=time.time, terminal_seen=False):
     """Une soumission OU une lecture. Les preuves externes restent à établir."""
     start = time.monotonic()
     deadline = start + timeout
     obs = None
     rid = None
+    outstanding = ticket is not None
+    # Le fils signale la fin avant toute validation ou lecture du résultat.
+    # Cet octet reste visible du parent même si le fils est ensuite tué.
+    terminal = RawValue("b", outstanding and terminal_seen is True)
     api = APIS.get(agent)
     options = dict(transport=transport, address=address)
 
@@ -130,6 +139,8 @@ def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
 
     def cancel():
         response, _ = call("POST", api.PATH + "/" + rid + "/cancel")
+        if api.terminal(response, rid):
+            terminal.value = True
         return api.cancelled(response, rid)
 
     def send():
@@ -137,6 +148,8 @@ def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
         data, limited = call("POST", path, payload)
         if asynchronous:
             remote = adapters.identifier(data["id"], api)
+            if api.terminal(data, remote):
+                terminal.value = True
             return remote, limited, api is claude or data.get("service_tier") == "default"
         return measure(api, data, obs, rate, limit, False), limited, True
 
@@ -144,7 +157,10 @@ def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
         def get(path):
             if path.endswith("/results"):
                 obs["poll_count"] += 1
-            return call("GET", path)[0]
+            data = call("GET", path)[0]
+            if path == api.PATH + "/" + rid and api.terminal(data, rid):
+                terminal.value = True
+            return data
         data = api.read(get, rid, obs["poll_count"])
         return None if data is None else measure(api, data, obs, rate, limit, True)
 
@@ -160,8 +176,7 @@ def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
             rid = adapters.identifier(ticket, api)
         book = store.read()
         entry = active(book, wid, agent, clock(), os.environ.get("CIRCLE_NODE_TOTAL"))
-        number = entry["number"]
-        asynchronous = number == 7
+        asynchronous = entry["number"] == ASYNC_CALL
         require(rid is None or asynchronous, 24)
         name, effort = PLAN[entry["plan"] - 1]
         obs = observation(entry, name, effort)
@@ -180,14 +195,18 @@ def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
         if rid is None:
             claim.take(wid)
             store.check()
-            active(book, wid, agent, clock(), os.environ.get("CIRCLE_NODE_TOTAL"))
-            require(time.monotonic() < deadline, 22)
+            now = clock()
+            active(book, wid, agent, now, os.environ.get("CIRCLE_NODE_TOTAL"))
+            window = ASYNC_WINDOW if asynchronous else CALL_WINDOW
+            require(entry["created"] + TTL - now >= window, 24)
+            require(time.monotonic() < deadline and interval > 0, 22)
+            outstanding = asynchronous
             result, limited, standard = supervised(send, store.check, deadline, interval)
             quota = "RATE_LIMIT_SEUL" if limited else "INCONNU"
             if asynchronous:
                 rid = result
                 require(standard, 25)
-                return Outcome(0, ticket=rid, quota=quota)
+                return Outcome(0, ticket=rid, quota=quota, ticket_terminal=bool(terminal.value))
             obs = result
         else:
             quota = "INCONNU"
@@ -200,22 +219,24 @@ def run(store, wid, agent, claim, *, transport=None, address=None, ticket=None,
                     break
             else:
                 raise Blocked(22)
-            require(obs["state"] == "TERMINE", 1)
+            require(terminal.value, 1)
         obs["total_s"] = time.monotonic() - start
         return Outcome(int(obs["state"] != "TERMINE"), obs, quota=quota)
     except (Blocked, OSError, ValueError, KeyError, TypeError) as exc:
         code = exc.code if isinstance(exc, Blocked) else 23
-        if rid is not None:
-            # L'annulation ne dépend pas de la création d'une observation.
-            confirmed = False
+        # Un refus de soumission ne laisse pas de traitement en arrière-plan.
+        refused = ticket is None and code in (2, 3)
+        confirmed = False
+        if rid is not None and not terminal.value:
             try:
                 confirmed = supervised(cancel, lambda: None, time.monotonic() + 5, 10)
             except (Blocked, OSError, ValueError):
                 pass
             if obs is not None:
                 obs["state"] = "ANNULATION_CONFIRMEE" if confirmed else "ANNULATION_DEMANDEE"
-        elif obs is not None and code == 22:
+        elif obs is not None and code == 22 and not terminal.value:
             obs["state"] = "DELAI"
         if obs is not None:
             obs["total_s"] = time.monotonic() - start
-        return Outcome(code, obs, halt=code in (2, 25))
+        uncertain = outstanding and not (refused or terminal.value or confirmed)
+        return Outcome(code, obs, halt=code in (2, 25) or uncertain)

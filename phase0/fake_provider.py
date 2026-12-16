@@ -50,10 +50,18 @@ class FakeProvider:
                 return 400, b"schema", False
             if self.mode == "redirect":
                 return 302, b"", False
-            if self.mode == "denied":
-                return 401, auth.encode(), False
+            if self.mode in ("denied", "forbidden"):
+                return (401 if self.mode == "denied" else 403), auth.encode(), False
             if batch or args.get("background"):
-                return 200, encode(dict(id=rid, status="queued", service_tier="default")), False
+                receipt = dict(id=rid, status="queued", service_tier="default",
+                               processing_status="in_progress")
+                if self.mode == "immediate":
+                    receipt.update(status="completed", processing_status="ended")
+                if self.mode == "no_id":
+                    del receipt["id"]
+                if self.mode == "bad_id":
+                    receipt["id"] = "../invalid"
+                return 200, encode(receipt), False
         else:
             self.record("read")
             if self.mode in ("slow", "unconfirmed"):
@@ -64,6 +72,13 @@ class FakeProvider:
                 return 200, encode(dict(id=rid, status="queued", processing_status="in_progress")), False
             if batch and not path.endswith("/results"):
                 return 200, encode(dict(id=rid, processing_status="ended")), False
+            if self.mode == "kill_result" and batch:
+                self.record("killed")
+                os.kill(os.getpid(), signal.SIGKILL)
+            if self.mode == "unreadable":
+                if batch:
+                    raise ConnectionResetError
+                return 200, encode(dict(id=rid, status="completed")), False
         value = dict(probe_id="P0-HIGH" if self.high else "P0-LOW", status="ok",
                      answer=False if self.high else 50,
                      note="Trois relais respectent la limite." if self.high else "somme")
@@ -85,6 +100,8 @@ class FakeProvider:
             response = dict(model="gpt-6.2-sol", usage=usage, service_tier="default", id=rid,
                             status="incomplete" if cut else "completed",
                             output=[dict(type="message", content=[dict(type="output_text", text=text)])])
+        if self.mode == "model":
+            response["model"] = "other"
         tier = usage if claude else response
         if self.mode == "tier":
             tier["service_tier"] = "other"

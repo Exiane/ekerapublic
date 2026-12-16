@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_CEILING
 from pathlib import Path
 from uuid import UUID
 
-from .reconcile_ledger import RESERVE, TTL, reconcile
+from .reconcile_ledger import ASYNC_CALL, RESERVE, TTL, reconcile
 
 ROOT = Path(__file__).parent
 PRICING = "9365d0de1d2a8c514bf70cb334586ca3f016eb08d02606c4285865d425b87213"
@@ -124,7 +124,8 @@ def validate(book):
             else:
                 require(1 <= e["plan"] <= 6, 23)
             require(integer(e["created"]) and type(e["halt"]) is bool, 23)
-            require(integer(e["credits"]) and e["credits"] == (45 if e["number"] == 7 else 35), 23)
+            expected = 45 if e["number"] == ASYNC_CALL else 35
+            require(integer(e["credits"]) and e["credits"] == expected, 23)
             require(e["state"] in ("UTILISEE", "SOLDEE", "CONFIRMEE"), 23)
             require(integer(e["cents"]) and e["cents"] <= RESERVE, 23)
             require(e["state"] == "SOLDEE" or e["cents"] == RESERVE, 23)
@@ -158,6 +159,8 @@ def reserve(book, wid, agent, now, asynchronous=False, *, today=None, extra=None
     entries = validate(book)
     workflow(wid)
     reconcile(entries, now)
+    own = [e for e in entries if e["agent"] == agent]
+    require(not any(e["halt"] for e in own), 21)
     require(wid not in book["tests"] and all(e["workflow"] != wid for e in entries), 24)
     require(all(e["state"] != "UTILISEE" for e in entries), 24)
     if agent == "test":
@@ -166,11 +169,9 @@ def reserve(book, wid, agent, now, asynchronous=False, *, today=None, extra=None
         return
     rate = prices(agent, today)
     token_limit(rate["standard"], MAX_INPUT)
-    own = [e for e in entries if e["agent"] == agent]
-    require(not any(e["halt"] for e in own), 21)
     number = len(own) + 1
     require(number <= 10, 21)
-    require(asynchronous == (number == 7), 24)
+    require(asynchronous == (number == ASYNC_CALL), 24)
     # Les appels de réserve exigent un choix explicite de la sonde à reprendre.
     require(number <= 7 or (type(extra) is int and 1 <= extra <= 6), 24)
     require(not light or number > 7, 24)
@@ -195,10 +196,14 @@ def active(book, wid, agent, now, nodes=None):
     return e
 
 
-def settle(book, wid, cost=None, halt=False):
+def settle(book, wid, cost=None, halt=None):
+    """Sans résultat ni coût connu, une soumission asynchrone reste incertaine."""
     for e in validate(book):
         if e["workflow"] == workflow(wid) and e["state"] == "UTILISEE":
             require(cost is None or integer(cost) and cost <= RESERVE, 21)
+            if halt is None:
+                halt = e["number"] == ASYNC_CALL and cost is None
+            require(type(halt) is bool, 23)
             e.update(state="SOLDEE", cents=RESERVE if cost is None else cost, halt=halt)
             return
     raise Blocked(24)

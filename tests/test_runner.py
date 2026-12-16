@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from phase0.budget_guard import Blocked, control, empty, reserve, settle
 from phase0.claim import Claim
+from phase0.ci import execute
 from phase0.fake_provider import FakeProvider
 from phase0.probe_runner import run, writes_cache
 
@@ -26,6 +27,9 @@ class Memory:
 
     def read(self):
         return self.book
+
+    def update(self, change):
+        return change(self.book)
 
 
 class RunnerTests(unittest.TestCase):
@@ -106,7 +110,8 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result.code, code)
         self.counts(1, 1, 1)
         self.assertEqual(result.obs["state"], "ANNULATION_CONFIRMEE" if confirmed else "ANNULATION_DEMANDEE")
-        settle(self.store.book, self.wid)
+        self.assertEqual(result.halt, not confirmed)
+        settle(self.store.book, self.wid, halt=result.halt)
         self.assertEqual(self.store.book["entries"][-1]["cents"], 15)
         line, = [s for s in self.fake.events.read_text().splitlines() if s.startswith("pids")]
         for pid in line.split()[1:]:
@@ -151,6 +156,7 @@ class RunnerTests(unittest.TestCase):
                     else:
                         result = self.invoke(ticket=sent.ticket, now=700)
                     self.assertEqual(result.code, code)
+                    self.assertFalse(result.halt)
                     self.counts(1, 0, 1)
                     self.assertEqual(self.store.book["entries"][-1]["cents"], 15)
 
@@ -165,18 +171,124 @@ class RunnerTests(unittest.TestCase):
         with patch.object(self.fake, "request", disconnected):
             result = self.invoke(ticket=sent.ticket, now=700)
         self.assertEqual(result.code, 24)
+        self.assertTrue(result.halt)
         self.counts(1, 0, 1)
         self.assertEqual(self.store.book["entries"][-1]["cents"], 15)
 
-    def test_failed_async_result_cancels_once(self):
+    def job(self, step):
+        return execute(step, self.agent, True, self.store, self.wid, self.claim,
+                       self.dir / "workspace", transport=self.fake, today=TODAY, clock=lambda: 101)
+
+    def check_settlement(self, halt):
+        self.assertEqual(self.job("solder"), 0)
+        entry = self.store.book["entries"][-1]
+        self.assertEqual((entry["state"], entry["cents"], entry["halt"]), ("SOLDEE", 15, halt))
+        if halt:
+            with self.assertRaises(Blocked) as exc:
+                reserve(self.store.book, str(uuid4()), self.agent, 102, today=TODAY, extra=1)
+            self.assertEqual(exc.exception.code, 21)
+            other = "claude" if self.agent == "chatgpt" else "chatgpt"
+            reserve(self.store.book, str(uuid4()), other, 102, today=TODAY)
+        else:
+            reserve(self.store.book, str(uuid4()), self.agent, 102, today=TODAY, extra=1)
+        return entry["observation"]
+
+    def test_terminal_result_never_cancels(self):
         for agent in ("chatgpt", "claude"):
-            self.init("invalid", 7, agent)
-            sent = self.invoke()
-            result = self.invoke(ticket=sent.ticket)
-            self.assertEqual(result.code, 1)
-            self.assertEqual(result.obs["format"], "FAIL")
-            self.assertEqual(result.obs["state"], "ANNULATION_CONFIRMEE")
-            self.counts(1, 2 if agent == "claude" else 1, 1)
+            for mode in ("invalid", "cut", "tier", "cache", "model", "unreadable"):
+                with self.subTest(agent=agent, mode=mode):
+                    self.init(mode, 7, agent)
+                    self.assertEqual(self.job("appeler"), 0)
+                    refused = mode in ("tier", "cache", "model") or (
+                        mode == "unreadable" and agent == "chatgpt")
+                    self.assertEqual(self.job("lire"), 25 if refused else 1)
+                    obs = self.check_settlement(refused)
+                    self.counts(1, 2 if agent == "claude" else 1, 0)
+                    self.assertEqual(obs["state"], "INCOMPLET" if mode == "cut" else "ECHEC")
+                    if mode == "invalid":
+                        self.assertEqual(obs["format"], "FAIL")
+
+    def test_terminal_batch_survives_worker_loss(self):
+        self.init("kill_result", 7, "claude")
+        self.assertEqual(self.job("appeler"), 0)
+        self.assertEqual(self.job("lire"), 1)
+        self.assertEqual(self.fake.count("killed"), 1)
+        self.assertEqual(self.check_settlement(False)["state"], "ECHEC")
+        self.counts(1, 2, 0)
+
+    def test_terminal_receipt_before_stop(self):
+        for agent in ("chatgpt", "claude"):
+            self.init("immediate", 7, agent)
+            self.assertEqual(self.job("appeler"), 0)
+            self.store.switch = b"STOP"
+            self.assertEqual(self.job("lire"), 20)
+            self.assertEqual(self.check_settlement(False)["state"], "ECHEC")
+            self.counts(1, 0, 0)
+
+    def test_uncertain_submission(self):
+        for agent in ("chatgpt", "claude"):
+            for mode in ("lost", "kill", "no_id", "bad_id"):
+                with self.subTest(agent=agent, mode=mode):
+                    self.init(mode, 7, agent)
+                    self.assertNotEqual(self.job("appeler"), 0)
+                    obs = self.check_settlement(True)
+                    self.assertEqual(obs["state"], "ECHEC")
+                    self.counts(1)
+
+    def test_cancel_without_confirmation_halts(self):
+        for agent in ("chatgpt", "claude"):
+            for confirmed in (True, False):
+                with self.subTest(agent=agent, confirmed=confirmed):
+                    self.init("normal" if confirmed else "unconfirmed", 7, agent)
+                    self.assertEqual(self.job("appeler"), 0)
+                    self.store.switch = b"STOP"
+                    self.assertEqual(self.job("lire"), 20)
+                    obs = self.check_settlement(not confirmed)
+                    self.assertEqual(obs["state"], "ANNULATION_CONFIRMEE" if confirmed
+                                     else "ANNULATION_DEMANDEE")
+                    self.counts(1, 0, 1)
+
+    def test_settle_without_result(self):
+        for submitted in (False, True):
+            with self.subTest(submitted=submitted):
+                self.init("normal", 7)
+                if submitted:
+                    self.assertEqual(self.job("appeler"), 0)
+                self.assertIsNone(self.check_settlement(True))
+                self.counts(int(submitted))
+
+    def test_certain_refusals(self):
+        for mode, code, halt in (("schema", 3, False), ("denied", 2, True),
+                                 ("forbidden", 2, True), ("stop", 20, False)):
+            with self.subTest(mode=mode):
+                self.init(mode, 7)
+                if mode == "stop":
+                    self.store.switch = b"STOP"
+                self.assertEqual(self.job("appeler"), code)
+                self.check_settlement(halt)
+                self.counts(int(mode != "stop"))
+
+    def test_send_window(self):
+        for number, margin in ((1, 120), (7, 300)):
+            for delta in (0, 1):
+                with self.subTest(number=number, delta=delta):
+                    self.init("normal", number)
+                    now = 700 - margin + delta
+                    result = self.invoke(now=now)
+                    self.assertEqual(result.code, 24 if delta else 0)
+                    self.assertFalse(result.halt)
+                    self.counts(0 if delta else 1)
+                    if number == 7 and not delta:
+                        self.assertEqual(self.invoke(ticket=result.ticket, now=699).code, 0)
+                        self.counts(1, 1)
+
+    def test_send_window_after_claim(self):
+        times = iter((101, 699))
+        result = run(self.store, self.wid, self.agent, self.claim, transport=self.fake,
+                     today=TODAY, clock=lambda: next(times))
+        self.assertEqual(result.code, 24)
+        self.assertTrue((self.claim.root / "p0-lock").exists())
+        self.counts(0)
 
     def test_invalid_ticket_never_cancels(self):
         for agent in ("chatgpt", "claude"):
@@ -320,7 +432,7 @@ class RunnerTests(unittest.TestCase):
         outcome = self.invoke()
         self.assertEqual(outcome.reason, "SCHEMA_REFUSE")
         self.counts(1)
-        settle(self.store.book, self.wid)
+        settle(self.store.book, self.wid, halt=outcome.halt)
         self.wid = str(uuid4())
         reserve(self.store.book, self.wid, self.agent, 100, today=TODAY, extra=1, light=True)
         self.fake.mode = "light"

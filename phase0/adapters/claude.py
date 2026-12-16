@@ -17,14 +17,18 @@ def payload(model, prompt, schema, effort, limit, asynchronous):
     return params
 
 
+def terminal(data, rid):
+    return data.get("id") == rid and data.get("processing_status") == "ended"
+
+
 def read(get, rid, attempt):
     data = get(PATH + "/" + rid)
     if data["id"] != rid:
         raise ValueError
-    if data["processing_status"] != "ended":
+    if not terminal(data, rid):
         return None
     if attempt == 3:
-        return None
+        raise ValueError
     # Une ligne JSONL pour l'unique requête. Ne jamais suivre results_url.
     line = get(PATH + "/" + rid + "/results")
     if line["custom_id"] != "probe" or line["result"]["type"] != "succeeded":
@@ -33,8 +37,8 @@ def read(get, rid, attempt):
 
 
 def cancelled(data, rid):
-    return (data.get("id") == rid and data.get("processing_status") == "ended"
-            and data.get("request_counts", {}).get("canceled") == 1)
+    count = data.get("request_counts", {}).get("canceled")
+    return terminal(data, rid) and type(count) is int and count == 1
 
 
 def decode(data, asynchronous):

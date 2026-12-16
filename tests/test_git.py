@@ -37,7 +37,8 @@ class JournalTests(unittest.TestCase):
         self.seed("phase0-journal", "ledger.json", json.dumps(empty()))
         self.store = GitJournal(self.remote)
         self.fake = FakeProvider(self.root)
-        self.enterContext(patch.dict(os.environ, OPENAI_API_KEY="FAUSSE-CLE-GIT"))
+        self.enterContext(patch.dict(os.environ, OPENAI_API_KEY="FAUSSE-CLE-GIT",
+                                     ANTHROPIC_API_KEY="FAUSSE-CLE-GIT"))
         os.environ.pop("CIRCLE_NODE_TOTAL", None)
 
     def invoke(self, wid):
@@ -49,6 +50,19 @@ class JournalTests(unittest.TestCase):
                    today=TODAY, clock=lambda: 201)
 
     def test_jobs(self):
+        for agent in ("chatgpt", "claude"):
+            with self.subTest(agent=agent):
+                self.run_plan(agent)
+        self.assertEqual(self.fake.count(), 14)
+        self.assertEqual(self.fake.count("read"), 3)
+        self.assertEqual(self.fake.count("cancel"), 0)
+        raw = git(self.remote, "show", "phase0-journal:ledger.json")
+        for private in (b"resp_test", b"msgbatch_test", b"FAUSSE-CLE", b"Authorization",
+                        b"OPENAI_API_KEY", b"ANTHROPIC_API_KEY"):
+            self.assertNotIn(private, raw)
+
+    def run_plan(self, agent):
+        initial = self.fake.count()
         for number in range(1, 8):
             wid = str(uuid4())
             home = self.root / wid
@@ -57,7 +71,7 @@ class JournalTests(unittest.TestCase):
             self.fake.high = number in (2, 3, 5)
 
             def job(name):
-                return execute(name, "chatgpt", number == 7, self.store, wid, claim,
+                return execute(name, agent, number == 7, self.store, wid, claim,
                                home / "workspace", transport=self.fake, today=TODAY)
 
             self.assertEqual(job("reserver"), 0)
@@ -67,15 +81,46 @@ class JournalTests(unittest.TestCase):
                 self.assertEqual(job("lire"), 0)
             self.assertEqual(job("status"), 0)
             self.assertEqual(job("solder"), 0)
-            self.assertEqual(self.fake.count(), number)
+            self.assertEqual(self.fake.count(), initial + number)
             entry = self.store.read()["entries"][-1]
+            self.assertEqual((entry["agent"], entry["state"], entry["halt"]),
+                             (agent, "SOLDEE", False))
             self.assertEqual(entry["observation"]["correct"], "JUSTE")
             self.assertEqual(entry["cents"], 15)
             self.assertEqual(entry["credits"], 45 if number == 7 else 35)
-        self.assertEqual(self.fake.count("read"), 1)
-        raw = git(self.remote, "show", "phase0-journal:ledger.json")
-        for private in (b"resp_test", b"FAUSSE-CLE", b"Authorization", b"OPENAI_API_KEY"):
-            self.assertNotIn(private, raw)
+
+    def test_async_reconciliation_persists_on_refusal(self):
+        def seed(book):
+            for _ in range(6):
+                wid = str(uuid4())
+                reserve(book, wid, "chatgpt", 100, today=TODAY)
+                settle(book, wid)
+            reserve(book, abandoned, "chatgpt", 100, True, today=TODAY)
+
+        abandoned = str(uuid4())
+        self.store.update(seed)
+        self.fake.mode = "lost"
+        self.assertNotEqual(self.invoke(abandoned).code, 0)
+        self.assertEqual(self.fake.count(), 1)
+
+        def debit(agent):
+            return execute("reserver", agent, False, self.store, str(uuid4()), None,
+                           self.root, today=TODAY)
+
+        with patch("phase0.ci.time.time", return_value=700):
+            with self.assertRaises(Blocked) as exc:
+                debit("chatgpt")
+            self.assertEqual(exc.exception.code, 21)
+            entries = self.store.read()["entries"]
+            self.assertEqual(len(entries), 7)
+            last = entries[-1]
+            self.assertEqual((last["state"], last["cents"], last["halt"], last["credits"]),
+                             ("CONFIRMEE", 15, True, 45))
+            self.assertEqual(debit("claude"), 0)
+            with self.assertRaises(Blocked) as exc:
+                debit("chatgpt")
+            self.assertEqual(exc.exception.code, 21)
+        self.assertEqual(self.fake.count(), 1)
 
     def test_tier_halt(self):
         wid = str(uuid4())
@@ -140,7 +185,7 @@ class JournalTests(unittest.TestCase):
                 for n in range(10 if agent == "claude" else 9):
                     key = str(uuid4())
                     reserve(book, key, agent, 100, n == 6, extra=1, today=TODAY)
-                    settle(book, key)
+                    settle(book, key, halt=False)
             for _ in range(12):
                 reserve(book, str(uuid4()), "test", 100)
         self.store.update(fill)

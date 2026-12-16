@@ -15,6 +15,10 @@ def check(directory):
         return False
     old, new = before[-1], after[-1]
     expected = dict(old, state="CONFIRMEE", cents=15)
+    if old["number"] == 7:
+        expected["halt"] = True
+        if new["agent"] == old["agent"]:
+            return False
     return (event["workflow"] == old["workflow"] != new["workflow"]
             and event["status"] == "canceled" and event["solder_started"] is False
             and event["submissions"] == 1 and event["next_workflow"] == new["workflow"]

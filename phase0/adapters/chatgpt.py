@@ -16,11 +16,20 @@ def payload(model, prompt, schema, effort, limit, asynchronous):
                 text={"format": dict(type="json_schema", name="probe", strict=True, schema=schema)})
 
 
+def terminal(data, rid):
+    return data.get("id") == rid and data.get("status") in (
+        "completed", "incomplete", "failed", "cancelled")
+
+
 def read(get, rid, attempt):
     data = get(PATH + "/" + rid)
     if data["id"] != rid:
         raise ValueError
-    return None if data["status"] in ("queued", "in_progress") else data
+    if data["status"] in ("queued", "in_progress"):
+        return None
+    if not terminal(data, rid):
+        raise ValueError
+    return data
 
 
 def cancelled(data, rid):

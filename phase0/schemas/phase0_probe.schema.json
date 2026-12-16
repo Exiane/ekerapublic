@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["probe_id", "status", "answer", "note"],
+  "properties": {
+    "probe_id": { "type": "string", "enum": ["P0-LOW", "P0-HIGH"] },
+    "status": { "type": "string", "enum": ["ok", "limit_exceeded"] },
+    "answer": { "type": ["integer", "boolean"] },
+    "note": { "type": "string", "maxLength": 150 }
+  }
+}

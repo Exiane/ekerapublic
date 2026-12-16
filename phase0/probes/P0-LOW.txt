@@ -1,0 +1,1 @@
+Retourne uniquement un JSON conforme au schéma fourni. Mets `probe_id` à `P0-LOW`. Mets dans `answer` la somme de 17, 25 et 8. Mets `status` à `ok`. Mets dans `note` le mot `somme`.

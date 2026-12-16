@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mission", "protocol_version", "executed_at_utc", "pricing_sha256", "ia_cap_eur", "reserved_eur", "billed_eur", "unsettled_eur", "ci_cap_credits", "ci_credits_used", "human_minutes", "results", "observations"],
+  "properties": {
+    "mission": { "const": "TEST-CONNEXION-EKERA-PHASE-0" },
+    "protocol_version": { "const": "2.2" },
+    "executed_at_utc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "pricing_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "ia_cap_eur": { "const": 3.0 },
+    "reserved_eur": { "type": "number", "minimum": 0, "maximum": 3.0 },
+    "billed_eur": { "type": ["number", "null"], "minimum": 0 },
+    "unsettled_eur": { "type": "number", "minimum": 0 },
+    "ci_cap_credits": { "const": 2000 },
+    "ci_credits_used": { "type": "number", "minimum": 0 },
+    "human_minutes": { "type": "number", "minimum": 0 },
+    "results": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "$ref": "#/$defs/result" } },
+    "observations": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/observation" } }
+  },
+  "$defs": {
+    "tokens": { "type": ["integer", "null"], "minimum": 0 },
+    "seconds": { "type": ["number", "null"], "minimum": 0 },
+    "model": { "type": ["string", "null"], "pattern": "^[a-z0-9.-]{1,60}$" },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent", "scope", "calls_used", "c01_auth", "c02_mode_c", "c02_mode_b", "c02_source_url", "c02_checked_on", "c04_effort", "c05_quota", "c06_trigger", "c06_human_actions", "c07_async", "c11_safety", "mode_c_usable", "comparison_with_a", "reason_codes"],
+      "properties": {
+        "agent": { "enum": ["antigravity", "codex", "claude", "chatgpt"] },
+        "scope": { "enum": ["API_PAYANTE", "ETUDE_A_BLANC"] },
+        "calls_used": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "c01_auth": { "enum": ["PASS", "FAIL", "NON_APPLICABLE", "ARRETE"] },
+        "c02_mode_c": { "enum": ["AUTORISE", "AUTORISE_SOUS_CONDITIONS", "NON_SUPPORTE", "NON_AUTORISE_CGU", "EXCLU_PAR_DOCUMENTATION"] },
+        "c02_mode_b": { "enum": ["AUTORISE_SOUS_CONDITIONS", "NON_SUPPORTE", "NON_AUTORISE_CGU", "EXCLU_PAR_DOCUMENTATION"] },
+        "c02_source_url": { "type": "string", "pattern": "^https://[A-Za-z0-9./_-]{1,200}$" },
+        "c02_checked_on": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "c04_effort": { "enum": ["PILOTABLE_VERIFIE", "ACCEPTE_NON_OBSERVABLE", "NON_PILOTABLE", "NON_APPLICABLE", "ARRETE"] },
+        "c05_quota": { "enum": ["MESURABLE_QUOTA", "RATE_LIMIT_SEUL", "INCONNU", "NON_APPLICABLE", "ARRETE"] },
+        "c06_trigger": { "enum": ["AUTOMATIQUE_0_CLIC", "ASSISTE", "NON_APPLICABLE", "ARRETE"] },
+        "c06_human_actions": { "type": "integer", "minimum": 0 },
+        "c07_async": { "enum": ["ASYNC_POLLING", "SYNCHRONE_SEUL", "NON_CONCLUANT", "NON_APPLICABLE", "ARRETE"] },
+        "c11_safety": { "enum": ["PASS", "FAIL", "NON_APPLICABLE"] },
+        "mode_c_usable": { "enum": ["OUI", "NON", "NON_CONCLUANT"] },
+        "comparison_with_a": { "const": "NON_CONCLUANT" },
+        "reason_codes": { "type": "array", "items": { "enum": ["AUCUN", "AUTH_REFUSEE", "PLAFOND", "DELAI", "ARRET_DEMANDE", "CONTROLE_ILLISIBLE", "RESERVATION_INVALIDE", "TARIF_INVALIDE", "REPONSE_COUPEE", "SCHEMA_REFUSE", "COUT_NON_BORNABLE"] } }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["local_id", "agent", "surface_tested", "probe_id", "effort", "variant", "model_requested", "model_served", "state", "reserved_eur", "estimated_eur", "billed_eur", "tokens_in", "tokens_cached", "tokens_out", "tokens_reasoning", "queue_s", "boot_s", "inference_s", "total_s", "ci_seconds", "ci_resource_class", "poll_count", "format", "correct"],
+      "properties": {
+        "local_id": { "type": "string", "pattern": "^P0-(chatgpt|claude)-[0-9]{2}$" },
+        "agent": { "enum": ["claude", "chatgpt"] },
+        "surface_tested": { "const": "API_DIRECTE" },
+        "probe_id": { "enum": ["P0-LOW", "P0-HIGH"] },
+        "effort": { "enum": ["low", "high"] },
+        "variant": { "enum": ["SYNCHRONE", "BACKGROUND", "BATCH"] },
+        "model_requested": { "$ref": "#/$defs/model" },
+        "model_served": { "$ref": "#/$defs/model" },
+        "state": { "enum": ["TERMINE", "INCOMPLET", "ECHEC", "DELAI", "ANNULATION_DEMANDEE", "ANNULATION_CONFIRMEE"] },
+        "reserved_eur": { "const": 0.15 },
+        "estimated_eur": { "type": ["number", "null"], "minimum": 0 },
+        "billed_eur": { "type": ["number", "null"], "minimum": 0 },
+        "tokens_in": { "$ref": "#/$defs/tokens" },
+        "tokens_cached": { "$ref": "#/$defs/tokens" },
+        "tokens_out": { "$ref": "#/$defs/tokens" },
+        "tokens_reasoning": { "$ref": "#/$defs/tokens" },
+        "queue_s": { "$ref": "#/$defs/seconds" },
+        "boot_s": { "$ref": "#/$defs/seconds" },
+        "inference_s": { "$ref": "#/$defs/seconds" },
+        "total_s": { "$ref": "#/$defs/seconds" },
+        "ci_seconds": { "$ref": "#/$defs/seconds" },
+        "ci_resource_class": { "enum": ["docker-small", "docker-medium"] },
+        "poll_count": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "format": { "enum": ["PASS_STRICT", "PASS_APRES_NETTOYAGE", "FAIL", "INCOMPLET", "NON_APPLICABLE"] },
+        "correct": { "enum": ["JUSTE", "FAUX", "NON_APPLICABLE"] }
+      }
+    }
+  }
+}

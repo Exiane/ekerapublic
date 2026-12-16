@@ -1,0 +1,17 @@
+{
+  "checked_on": "2026-12-16",
+  "currency": "USD",
+  "unit_tokens": 1000000,
+  "models": {
+    "gpt-6.2-sol": {
+      "standard": { "input": 2.0, "output": 10.0 },
+      "batch": { "input": 1.0, "output": 5.0 },
+      "source": "https://developers.openai.com/api/docs/pricing"
+    },
+    "claude-sonnet-5-5": {
+      "standard": { "input": 2.0, "output": 10.0 },
+      "batch": { "input": 1.0, "output": 5.0 },
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    }
+  }
+}

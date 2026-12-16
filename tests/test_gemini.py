@@ -250,6 +250,19 @@ class GeminiTests(unittest.TestCase):
                 out = self._repondre({"modelVersion": "gemini-4-neon", "usageMetadata": usage, "candidates": valide})
                 self.assertEqual((out.code, out.halt), (25, True))
 
+    def test_cache_superieur_a_l_entree_refuse(self):
+        """La partie en cache est comprise dans l'entrée : au-delà, la mesure est incohérente."""
+        valide = [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps({
+            "probe_id": "P0-LOW", "status": "ok", "answer": 50, "note": "somme"})}]}}]
+        usage = {"promptTokenCount": 200, "candidatesTokenCount": 37, "thoughtsTokenCount": 3, "totalTokenCount": 240}
+        for number, tier in ((1, "standard"), (7, "batch")):
+            for cache, attendu in ((None, (0, False)), (0, (0, False)), (200, (0, False)), (201, (25, True))):
+                with self.subTest(tier=tier, cache=cache):
+                    extra = {} if cache is None else {"cachedContentTokenCount": cache}
+                    out = self._repondre({"modelVersion": "gemini-4-neon", "candidates": valide,
+                                          "usageMetadata": {**usage, **extra, "serviceTier": tier}}, number)
+                    self.assertEqual((out.code, out.halt), attendu)
+
     def test_parties_non_demandees_refusees(self):
         usage = {"promptTokenCount": 200, "candidatesTokenCount": 37, "thoughtsTokenCount": 3,
                  "totalTokenCount": 240, "serviceTier": "standard"}

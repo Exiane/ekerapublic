@@ -107,6 +107,9 @@ def measure(api, data, obs, rate, limit, asynchronous):
     n_in, cached, n_out, reasoning = tokens
     require(all(v is None or integer(v) for v in tokens), 25)
     require((n_in or 0) <= 2000 and (n_out or 0) <= limit, 25)
+    # Cache compris dans l'entrée (sauf chez Claude, qui le compte à part), raisonnement compris dans la sortie.
+    require(api is claude or (cached or 0) <= (n_in or 0), 25)
+    require((reasoning or 0) <= (n_out or 0), 25)
     fmt, correct = grade(text, obs["probe_id"], cut)
     estimate = None
     if n_in is not None and n_out is not None:

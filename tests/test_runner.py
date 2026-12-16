@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import time
@@ -305,6 +306,26 @@ class RunnerTests(unittest.TestCase):
                           {"details": [{"cache_write_tokens": value}]}):
                 with self.subTest(usage=usage):
                     self.assertIs(writes_cache(usage), expected)
+
+    def test_compteurs_openai_incoherents_refuses(self):
+        """Le cache est compris dans l'entrée, le raisonnement dans la sortie."""
+        for cached, reasoning, attendu in ((0, 3, (0, False)), (200, 40, (0, False)),
+                                           (201, 3, (25, True)), (0, 41, (25, True))):
+            with self.subTest(cached=cached, reasoning=reasoning):
+                self.init("normal", 1, "chatgpt")
+                base = self.fake.request
+
+                def handler(method, path, headers, body, base=base, cached=cached, reasoning=reasoning):
+                    code, raw, ready = base(method, path, headers, body)
+                    data = json.loads(raw)
+                    if "usage" in data:
+                        data["usage"]["input_tokens_details"] = {"cached_tokens": cached}
+                        data["usage"]["output_tokens_details"] = {"reasoning_tokens": reasoning}
+                    return code, json.dumps(data).encode(), ready
+
+                self.fake.request = handler
+                out = self.invoke()
+                self.assertEqual((out.code, out.halt), attendu)
 
     def test_n10(self):
         self.interrupt(22, "unconfirmed", False)

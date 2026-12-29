@@ -70,7 +70,7 @@ class TestQueue(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT cost FROM ledger").fetchone(), (None,))
 
     def test_invalid_usage(self):
-        data = q.simulate({})
+        data = self.example()
         data["usage"]["input_tokens"] = True
         with patch.object(q, "simulate", return_value=data):
             with self.assertRaises(ValueError):
@@ -101,3 +101,48 @@ class TestQueue(unittest.TestCase):
                                 [(str(i),) for i in range(60)])
         with self.assertRaises(ValueError):
             reserve(self.db, "x", "2026-12-01", 1)
+
+    def example(self):
+        task = (q.ROOT / "api_tasks.txt").read_text().splitlines()[0]
+        return q.simulate({"messages": [{"content": q.PREFIX + task}]})
+
+    def test_catalogue(self):
+        answers = set()
+        with patch("socket.socket", side_effect=AssertionError):
+            for i in range(1, 21):
+                job = f"case-{i:02}"
+                (self.box / (job + ".req")).write_bytes(f"{i:02}\n".encode())
+                result = json.loads(q.process(self.root, self.state, job).read_text())
+                self.assertEqual(result["task"], i)
+                answers.add(result["example_only"]["analyse"])
+        self.assertEqual(len(answers), 20)
+        self.assertEqual(self.db.execute("SELECT COUNT(*), SUM(cost) FROM ledger").fetchone(),
+                         (20, 16000))
+
+    def test_wrong_task(self):
+        self.req.write_bytes(b"02\n")
+        with patch.object(q, "simulate", return_value=self.example()):
+            with self.assertRaises(ValueError):
+                self.go()
+
+    def test_bad_schema(self):
+        data = self.example()
+        data["content"][0]["text"] = '{"analyse":"a","analyse":"b"}'
+        with patch.object(q, "simulate", return_value=data):
+            with self.assertRaises(ValueError):
+                self.go()
+
+    def test_stop_after_reservation(self):
+        def stop(*args):
+            reserve(*args)
+            self.control.write_bytes(b"STOP\n")
+        with patch.object(q.budget, "reserve", side_effect=stop), patch.object(q, "simulate") as send:
+            with self.assertRaises(ValueError):
+                self.go()
+            send.assert_not_called()
+        self.assertEqual(self.db.execute("SELECT cost FROM ledger").fetchone(), (None,))
+
+    def test_missing_prefix(self):
+        task = (q.ROOT / "api_tasks.txt").read_text().splitlines()[0]
+        with self.assertRaises(ValueError):
+            q.simulate({"messages": [{"content": task}]})

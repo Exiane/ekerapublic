@@ -11,9 +11,11 @@ Depuis la racine du code, avec une copie de travail de recherche de confiance, s
     python -m phase0.api_queue ../ekera-recherche ../etat-p0 p0-demo
     python -m unittest tests.test_api_queue
 
-La demande phase0-api/p0-demo.req contient exactement 01 suivi de LF. Les numéros 01 à 20 correspondent aux lignes de api_tasks.txt, par priorité décroissante. Priorité aux erreurs qui invalideraient le diagnostic, puis aux arbitrages et à la restitution. Seul le texte public prédéfini entre dans le message. Une commande traite un fichier explicitement choisi. Utiliser un identifiant neuf par demande, de 1 à 48 lettres minuscules ASCII, chiffres ou tirets. Une réponse déjà présente bloque le rejeu, même dans une copie contenant le résultat de démonstration. Pour rejouer cette copie, dupliquer la demande sous un nom neuf et donner ce nom sans extension.
+La demande phase0-api/p0-demo.req contient exactement 01 suivi de LF. Les numéros 01 à 20 correspondent aux lignes de api_tasks.txt, par priorité décroissante. Priorité aux erreurs qui invalideraient le diagnostic, puis aux arbitrages et à la restitution. Seul le texte public prédéfini entre dans le message. Une commande traite les fichiers explicitement choisis dans l’ordre indiqué. Utiliser un identifiant neuf par demande, de 1 à 48 lettres minuscules ASCII, chiffres ou tirets. Une réponse déjà présente bloque le rejeu, même dans une copie contenant le résultat de démonstration. Pour rejouer cette copie, dupliquer la demande sous un nom neuf et donner ce nom sans extension.
 
-Le résultat phase0-api/p0-demo.simulation.json contient la sonde fixe P0-LOW (50), jamais une analyse métier. Le faux fournisseur ne traite pas la question. Le schéma analyse est préparé pour la suite, son respect par un vrai modèle reste à tester.
+Pour un lot, passer les noms sans extension après le dossier d’état, par exemple `python -m phase0.api_queue ../ekera-recherche ../etat-p0 cas-01 cas-02`. Au premier échec le lot s’arrête et conserve les sorties déjà publiées. Après vérification du registre, ne reprendre que les demandes non traitées.
+
+Chaque résultat *.simulation.json contient une réponse prédéfinie sous example_only.analyse. La sonde fixe historique reste un contrôle interne. Le simulateur sélectionne un des vingt exemples fictifs selon le message préparé. La file vérifie le schéma et la correspondance avec le numéro de la demande. Les compteurs de 200 et 40 jetons sont fictifs et constants. Ces essais ne mesurent ni qualité du modèle ni coût prévisible en production.
 
 ## Arrêt et coûts
 

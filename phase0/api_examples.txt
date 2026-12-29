@@ -1,0 +1,20 @@
+Deux sociétés portent le même nom. Isoler les 3 pièces sans identifiant et n’attribuer que les 7 pièces identifiées sur 10.
+Un inventaire de mars indique 8 licences et une facture de juin en indique 12. Vérifier les 4 nouvelles activations avant de conclure.
+Trois lignes de 12, 8 et 5 heures doivent donner 25 heures. Rejeter une extraction affichant 20.
+Une commande de 900 € est aussi une expédition retardée. Le montant exposé est 900 €, compté une seule fois.
+Les 2 activités utilisent le même hébergeur. Simuler sa perte et vérifier que les 2 activités sont signalées.
+Sur 3 liens, 1 est confirmé et 1 exclu par preuve. Le dernier reste inconnu.
+Sur 10 000 € de ventes, 6 000 € sont reportés. À 30 % de marge, la perte définitive de marge est de 1 200 €.
+Deux opérateurs traitent chacun 6 dossiers par heure. En 4 heures, 48 dossiers sur 80 passent et 32 restent.
+Avec 5 000 € disponibles, A coûte 4 000 € et évite 8 000 €, B coûte 3 000 € et évite 6 000 €. Choisir A au gain net, puis B si le budget descend à 3 500 €.
+À 500 € de perte par heure, une solution de secours immédiate à 5 000 € devient rentable au-delà de 10 heures.
+Douze sauvegardes déclarées et aucun essai documenté. Le délai de restauration reste inconnu.
+Pour vérifier la cible de 4 h, demander le point de départ, le premier engagement manqué, le stock tampon, le débit minimal et le responsable de validation.
+Une panne vendredi à 16 h sur un service ouvert de 9 h à 17 h en semaine atteint 3 heures ouvrées lundi à 11 h hors jours fériés.
+A attend B et B attend A. Vérifier au moins une procédure indépendante de démarrage avant de promettre une reprise.
+Deux lignes portent le même libellé sur 2 sites. Exiger un identifiant commun avant de réduire le nombre de matériels à 1.
+La pièce A indique 30 unités perdues et B indique 20 € de marge par unité. La perte de 600 € doit citer A et B.
+Entre 80 et 120 ventes perdues à 5 € de marge, afficher une perte de 400 à 600 €.
+Deux scénarios sur cinq sont documentés. Indiquer 3 inconnus et retirer la conclusion de couverture complète.
+La direction des opérations réexamine la décision dans 30 jours ou dès que le délai de reprise dépasse 8 heures.
+Sur 10 contrôles, 9 réussissent mais la séparation des dossiers échoue. Suspendre la remise du diagnostic.

@@ -1,0 +1,20 @@
+Détecter deux entreprises fictives homonymes dans un dossier et préciser quelles pièces isoler avant diagnostic.
+Construire un cas où une facture récente contredit un inventaire ancien et indiquer les preuves nécessaires pour trancher.
+Créer un test de lecture de tableau PDF avec lignes décalées, unités et totaux de contrôle.
+Repérer un double comptage des pertes entre commandes et expéditions lors d’un arrêt commun.
+Montrer comment deux activités apparemment indépendantes dépendent du même hébergeur.
+Distinguer manque de preuve, absence de dépendance et dépendance confirmée dans une carte fictive.
+Tester le calcul de perte avec marge, chiffre d’affaires reporté et ventes définitivement perdues.
+Chiffrer un cas de reprise manuelle limitée par les effectifs et le stock de commandes.
+Comparer deux mesures de continuité sous contrainte de budget et tester le changement de priorité.
+Repérer une décision qui change quand la durée d’arrêt passe de quatre heures à deux jours.
+Créer un exemple de sauvegarde déclarée mais sans preuve d’un test de restauration.
+Proposer cinq questions d’entretien pour vérifier le délai maximal acceptable d’interruption.
+Tester la cohérence entre horaires d’activité, jours ouvrés et délai de reprise annoncé.
+Créer un exemple de dépendance circulaire et expliciter l’ordre de remise en service à confirmer.
+Repérer des doublons entre inventaire et entretien sans confondre deux sites distincts.
+Produire un exemple de traçabilité reliant chaque chiffre du rapport à sa pièce fictive.
+Tester la présentation d’une fourchette de pertes quand le volume quotidien est incertain.
+Relever les formulations trop affirmatives dans un exemple fictif de synthèse de direction.
+Construire une fiche de décision indiquant responsable, seuil d’alerte et date de réexamen.
+Préparer une grille de répétition du premier diagnostic avec critères de réussite et motifs d’arrêt.

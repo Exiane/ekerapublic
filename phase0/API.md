@@ -63,3 +63,18 @@ La source attendue est la section Crédits promotionnels de la page Facturation.
 Les sorties sont en microdollars. included est le reliquat déclaré, conservative conserve la marge de 20 USD, projection_only indique le minimum entre le reliquat et 200 USD diminués des coûts locaux du cycle. Cette projection ne commande aucun envoi. Le résultat enabled reste toujours faux. La simulation existante conserve ses plafonds de 6 USD par jour et 180 USD sur 31 jours. Utiliser intégralement 200 USD nécessiterait de les revoir tous les deux et de garantir le blocage fournisseur. Ne pas déclencher des appels pour épuiser le crédit.
 
 Google Gemini a relu le lecteur et ses tests synthétiques. Avis favorable à blanc uniquement, sous réserve de vérifier l'origine et l'intégrité de la collecte avant usage réel.
+
+## Raccordement Ultra · répétition sans envoi
+
+La fonction collectUltra(tab) lit la table française visible et retourne une chaîne JSON horodatée. Transmettre son encodage UTF-8 en mémoire comme argument reading de api_transport.rehearse_ultra, avec un Statement indépendant, vérifié pour la même organisation et le même cycle. Le lecteur ne peut pas attester à lui seul l’identité, l’exclusivité, le début exact du cycle ou l’absence de relais payant. Une modification de la table peut imposer une nouvelle validation du lecteur. Aucun programme de collecte périodique ni d’envoi n’est installé.
+
+Pour tester le passage du lecteur au contrôle sur un tableau entièrement fictif, lancer depuis la racine du dépôt sous Bash avec pipefail activé.
+
+    node tests/read_ultra.mjs --fixture | python -m phase0.api_cycle
+    python -m unittest tests.test_api_cycle
+
+La commande Python est réservée au témoin synthétique fourni. Elle vérifie la lecture et ne crée aucune réservation. Le test du transport utilise une base temporaire et s’arrête au verrou. Les dates, le solde de démonstration et la mention enabled=false ne sont jamais une autorisation.
+
+La voie Ultra impose un registre unique dédié, une lecture datant de 60 secondes au plus et un rapprochement avec le relevé indépendant. Elle exige au moins 120 secondes avant expiration. Plafonds de simulation de 200 USD par cycle confirmé, 8 USD par jour de Paris et 0,10 USD par appel. Le minimum entre le disponible local et le montant lu diminué d’un centime évite de réutiliser un solde d’affichage inchangé. Le dernier reliquat peut être inutilisable. Un cycle chevauchant le précédent, un doublon ou une réservation non soldée bloquent la file. Les anciens plafonds 180/6 restent ceux des simulations historiques séparées. Ne jamais mélanger les registres ni les recréer pour débloquer une répétition.
+
+Les 20 numéros du catalogue servent aux essais. Aucune mission de production n’est inscrite. Réserver les crédits aux travaux nécessitant spécifiquement Claude, avec preuve du besoin et contrôle des doublons. Ne pas transférer un travail ordinaire sur simple présomption de qualité. Les tests ne garantissent pas un plafond chez le fournisseur. Les conditions de passage au réel décrites plus haut restent ouvertes.

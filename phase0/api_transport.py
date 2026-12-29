@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from . import api_budget as budget
 from .adapters import claude, encode
 from .api_queue import DIGEST, MODEL, PREFIX, ROOT, SCHEMA
+from . import api_cycle
 from .budget_guard import checked, prices, unique
 
 GRANT = 200_000_000  # micro-USD
@@ -106,25 +107,29 @@ def _decode(data, rate):
     return value, ceil(n * rate["input"] + m * rate["output"])
 
 
-def _rehearse(db, job, task, statement, organization):
+def _rehearse(db, job, task, statement, organization, *, reading=None):
     """Registre de test distinct. Réservation avant vérification atomique du cumul."""
     if not re.fullmatch(r"[a-z0-9-]{1,48}", job) or type(task) is not int or not 1 <= task <= 20:
         raise ValueError
     now = int(time())
-    if available(statement, organization, now, 0) < budget.CALL:
+    if reading is None and available(statement, organization, now, 0) < budget.CALL:
         raise ValueError
     rate = prices("claude")["standard"]
     if not 0 < ceil(2000 * (rate["input"] + rate["output"])) <= budget.CALL:
         raise ValueError
-    zone = ZoneInfo("Europe/Paris")
-    day = datetime.fromtimestamp(now, zone).date().isoformat()
-    first = datetime.fromtimestamp(statement.start, zone).date().isoformat()
-    budget.reserve(db, job, day, budget.CALL)
-    # Un refus au second contrôle garde la réservation ouverte et bloque la file.
-    spent = db.execute("SELECT COALESCE(SUM(cost),0) FROM ledger WHERE day>=?",
-                       (first,)).fetchone()[0]
-    if available(statement, organization, int(time()), spent) < budget.CALL:
-        raise ValueError
+    if reading is not None:
+        api_cycle.reserve(db, job, reading, statement, organization, now)
+        api_cycle.balance(reading, statement, organization, int(time()))
+    else:
+        zone = ZoneInfo("Europe/Paris")
+        day = datetime.fromtimestamp(now, zone).date().isoformat()
+        first = datetime.fromtimestamp(statement.start, zone).date().isoformat()
+        budget.reserve(db, job, day, budget.CALL)
+        # Un refus au second contrôle garde la réservation ouverte et bloque la file.
+        spent = db.execute("SELECT COALESCE(SUM(cost),0) FROM ledger WHERE day>=?",
+                           (first,)).fetchone()[0]
+        if available(statement, organization, int(time()), spent) < budget.CALL:
+            raise ValueError
     _locked()
     try:
         result, cost = _decode(_exchange(task), rate)
@@ -132,3 +137,11 @@ def _rehearse(db, job, task, statement, organization):
         raise RuntimeError("résultat incertain, file bloquée") from None
     budget.finish(db, job, cost)
     return result, cost
+
+
+def rehearse_ultra(db, rank, statement, organization, reading):
+    """Entrée Ultra. Un relevé absent ne bascule jamais sur le mode historique."""
+    if type(reading) is not bytes:
+        raise ValueError
+    # Ces numéros servent uniquement à tester le raccordement hors ligne.
+    return _rehearse(db, f"v1-{rank:03}", rank, statement, organization, reading=reading)

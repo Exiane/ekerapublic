@@ -24,3 +24,10 @@ async function readUltra(tab) {
 }
 
 export { readUltra };
+
+// Transmettre en mémoire au contrôleur Python. Pas de stockage de page.
+export async function collectUltra(tab) {
+  const observed = Math.floor(Date.now()/1000);
+  const grant = await readUltra(tab);
+  return JSON.stringify({...grant, observed});
+}

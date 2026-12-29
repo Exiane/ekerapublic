@@ -53,3 +53,13 @@ Le registre impose aussi 6 USD par jour et 180 USD sur 31 jours glissants. Il fa
 Il faudra une source indépendante et vérifiée des relevés et de la configuration de facturation, un registre persistant unique distinct des simulations, une autorisation séparée, un arrêt opérateur raccordé au transport, l’authentification sécurisée, des tarifs à jour, la vérification des jetons avant envoi et un délai total. Vérifier aussi les champs réels du fournisseur avant toute publication de réponse. Les tests ne prouvent ni le solde, ni la compatibilité effective du compte, ni une garantie de coût réel.
 
 Rejouer les tests ciblés avec `python -m unittest tests.test_api_transport`.
+
+## Lecture du solde · préparation sur données fictives
+
+api_billing.read_snapshot analyse en mémoire des champs normalisés, au format interne décrit par tests/test_api_billing.py. Ce format ne prétend pas reproduire une réponse Anthropic. Aucun accès navigateur ou réseau dans le lecteur. Aucun relevé personnel dans Git. La collecte automatique dans la Console reste à raccorder et à vérifier.
+
+La source attendue est la section Crédits promotionnels de la page Facturation. Distinguer une attribution Ultra mensuelle du solde acheté, des autres promotions et du plafond mensuel civil. Utiliser uniquement un relevé dont la provenance, la fraîcheur, le cycle, les montants et l'organisation sont vérifiés indépendamment. Le champ page ne prouve pas cette provenance. Un montant initial sans reliquat explicite ne suffit pas. Ne jamais reconstituer 200 USD au premier du mois. Refuser toute incertitude sur un relais payant.
+
+Les sorties sont en microdollars. included est le reliquat déclaré, conservative conserve la marge de 20 USD, projection_only indique le minimum entre le reliquat et 200 USD diminués des coûts locaux du cycle. Cette projection ne commande aucun envoi. Le résultat enabled reste toujours faux. La simulation existante conserve ses plafonds de 6 USD par jour et 180 USD sur 31 jours. Utiliser intégralement 200 USD nécessiterait de les revoir tous les deux et de garantir le blocage fournisseur. Ne pas déclencher des appels pour épuiser le crédit.
+
+Google Gemini a relu le lecteur et ses tests synthétiques. Avis favorable à blanc uniquement, sous réserve de vérifier l'origine et l'intégrité de la collecte avant usage réel.

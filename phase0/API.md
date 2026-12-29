@@ -28,3 +28,28 @@ Lire simulation.db avec SELECT job,day,amount,cost FROM ledger. Une valeur NULL 
 Google Gemini a examiné les deux modules, les tests et le complément de corrections avec le catalogue le 29 décembre. Avis favorable limité aux simulations hors ligne. Arrondi supérieur, attente SQLite bornée et contrôle du dossier appliqués.
 
 Avant tout réel, vérifier le crédit effectivement disponible et son cycle, interdire les dépassements payants côté fournisseur, consolider les dépenses concurrentes, actualiser modèle et tarifs, borner les jetons avant envoi, gérer les délais, les réponses incertaines, les secrets et la validation du schéma, puis faire relire et autoriser séparément le transport. Aucune activation calendaire.
+
+## Transport Messages et crédits inclus · préparation désactivée
+
+Le module api_transport.py reste séparé de la commande de simulation pour que celle-ci ne puisse jamais ouvrir le réseau. Aucun démarrage le 4 janvier 2027 ou à une date ultérieure. send, la construction du canal TLS, les en-têtes d’authentification et la répétition avant envoi sont verrouillés dans le code. Aucune lecture de clé. Les tests remplacent le canal par un objet en mémoire.
+
+Le protocole préparé limite les messages au catalogue public contrôlé, avec POST /v1/messages, hôte api.anthropic.com, port 443, vérification TLS standard, délai de socket de 15 secondes, sans redirection ni relance. Réponse JSON limitée à 64 Kio. Les compteurs inconnus, le cache, les réponses tronquées ou hors schéma empêchent le règlement. L’analyse éventuelle reste une donnée non fiable à relire. Le test retourne cette analyse en mémoire et ne publie aucune réponse externe.
+
+### Relevé du cycle
+
+[Facturation Console](https://platform.claude.com/spending/billing) · [Règles du crédit mensuel](https://support.claude.com/fr/articles/17154008-credits-api-mensuels-pour-les-plans-max-ultra-et-team)
+
+Statement représente un relevé de confiance futur. Seules des données inventées sont utilisées. Champs temporels en secondes Unix, montants en microdollars US entiers. Comparer l’organisation à une référence indépendante. Vérifier le cycle et le reliquat des seuls crédits inclus, jamais déduire le solde d’un rapport de coûts. Aucune collecte de relevé ni vérification du compte n’est installée.
+
+Le calcul retient le plus faible des deux montants suivants, avec un minimum de zéro.
+
+- Reliquat inclus vérifié diminué de 20 USD.
+- 180 USD diminués du coût local depuis le début du cycle, en incluant par prudence toute la première journée à Paris.
+
+Le registre impose aussi 6 USD par jour et 180 USD sur 31 jours glissants. Il faut pouvoir réserver 0,10 USD. Un relevé de plus de cinq minutes, une expiration dans les deux minutes, une autre source de paiement, une recharge automatique ou un usage non exclusif bloquent le traitement. Un nouveau mois civil n’accorde aucun crédit. Un refus après réservation laisse le coût NULL et bloque la file jusqu’au rapprochement manuel.
+
+### Limites avant tout réel
+
+Il faudra une source indépendante et vérifiée des relevés et de la configuration de facturation, un registre persistant unique distinct des simulations, une autorisation séparée, un arrêt opérateur raccordé au transport, l’authentification sécurisée, des tarifs à jour, la vérification des jetons avant envoi et un délai total. Vérifier aussi les champs réels du fournisseur avant toute publication de réponse. Les tests ne prouvent ni le solde, ni la compatibilité effective du compte, ni une garantie de coût réel.
+
+Rejouer les tests ciblés avec `python -m unittest tests.test_api_transport`.
